@@ -1,5 +1,7 @@
 # Geografie
 
+[Open Geografie on your phone](https://psticea.github.io/geografie/)
+
 A Romanian-language atlas for practising place names on an unlabelled map. Open directly in **Explorează**, or select **Quiz** for 5, 10 or 20 questions. No account, online services, build step or runtime dependencies.
 
 ## Run locally
