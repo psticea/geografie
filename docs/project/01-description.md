@@ -28,6 +28,12 @@ Students can copy a link to retry a quiz or challenge a classmate. The link star
 
 Students can start Explore or Quiz from the home screen, with secondary settings tucked into a menu. Across phone screen sizes, text stays readable and controls are easy to tap without pinpoint accuracy. Students can distinguish layers, selections and feedback without relying on colour alone. Answering requires no typing, extra confirmation or forced wait.
 
+### AC6: Study with a clear, modern map
+
+The app feels like a modern atlas designed for a phone. In Explore, the map draws the eye first. Selecting Arad makes it easy to follow the Mureș and read both names together. In Quiz, students see what to find, where to answer and, afterwards, what they got right or wrong. The score and sharing controls never compete with the question.
+
+Readable Romanian typography, open space and a restrained palette give the screens a consistent identity. Most of the colour belongs to the geography. Controls look different according to their purpose, rather than forming a grid of equally prominent boxes.
+
 ## Out of scope
 
 - **Written answers:** practice focuses on matching names to locations, not spelling or keyboard speed.

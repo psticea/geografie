@@ -80,6 +80,27 @@ Historical labels use modern Romanian: Gheorghe Gheorghiu-Dej → Onești, Sînn
 
 `npm.cmd run test:browser -- --grep "border and|exam review"` exercises relief seeds 64 and 66, narrow units, Prahova without Dâmbu as a distractor, long-label fallback to the panel and Făurei vs marker 5 in exam seed 8. The pure tests also probe all 34 units at eight 5 px offsets across three widths. Of 816 samples, 812 select directly and 4 magnify without scoring. No incorrect area is submitted. Browser measurements wait for visible, non-empty SVG geometry after initial layout.
 
+## AC6: Study with a clear, modern map
+
+**Visual direction.** Borrow the clear hierarchy, confident sans-serif type, light surfaces and disciplined spacing of the supplied Cal.com reference. Keep Geografie’s own identity: the distinctive detail is how a city connects to its river. Do not reproduce Cal.com branding, marketing layouts or components. A different font and rounder corners alone do not satisfy AC6.
+
+| ID | Requirement | Added | State | Completed |
+|---|---|---|---|---|
+| R6.1 | On opening Explore, show the whole outline of Romania at the largest practical width, at least 90% of the phone viewport width. Keep the selected place and its river visible together without scrolling. Do not spend a separate row on a title that only repeats the map’s subject. | 2027-01-01 | not started | |
+| R6.2 | Use a contemporary sans-serif with distinct roles for the question or place name, supporting text and controls. At default phone size, use at least 18 CSS px for the question and selected name, 16 px for instructions and answers, and 14 px for controls and secondary text. Use size and spacing before adding bold weight. Romanian ă, â, î, ș and ț must render clearly, including capitals. | 2027-01-01 | not started | |
+| R6.3 | Use a white or near-white interface with dark text. Reserve strong colour for geographic meaning, selection and feedback. With all layers on, the selected city and river stand out together; terrain, grid lines and boundaries recede without disappearing. Labels never cover the feature being identified. | 2027-01-01 | not started | |
+| R6.4 | Group related controls through alignment and spacing. Use consistent outer margins, smaller gaps within groups than between groups, and no nested frames around the map, toolbar or answer panel. Treat zoom controls as one tool group. Avoid a separate outlined tile for every action. | 2027-01-01 | not started | |
+| R6.5 | Make the single active mode (Explorează or Quiz) visually distinct from independently switchable layers. Use the map’s own point, line and area symbols for Orașe, Râuri and Relief. An off layer still looks available, not crossed out or disabled. Keep touch areas at least 44 × 44 CSS px even when the icons are smaller. | 2027-01-01 | not started | |
+| R6.6 | Give each step one clear priority: start the configured quiz, answer on the map or choose a name, advance after feedback, then review mistakes or retry. Use at most one high-emphasis action button per view. Before answering, give all choices equal weight and keep progress, score and sharing secondary. | 2027-01-01 | not started | |
+| R6.7 | Keep the map in place when feedback appears. Show the outcome, correct name, highlighted location and next action together without a covering dialog or forced scroll. Long names wrap without clipping, shrinking or moving a different action under the tapping finger. Any motion respects reduced-motion preferences. | 2027-01-01 | not started | |
+| R6.8 | Apply the same type hierarchy, spacing, icons and action styles to Index, Meniu, results and mistake review. Provide visible pressed, selected and keyboard-focus states. Text contrast is at least 4.5:1 (3:1 for large text); essential control boundaries, state indicators and map symbols reach 3:1 against adjacent colours. | 2027-01-01 | not started | |
+
+**Verification.** Review the rendered app, not just the stylesheet. Compare before-and-after screenshots at 320×568, 375×667 and 430×932 CSS px, then check a 1280×800 desktop layout. Measure the map, type, tap areas and contrast; check for overlap and horizontal overflow. At 200% text size, allow vertical scrolling but keep every name and action readable and reachable.
+
+- **Explore:** Inspect Arad–Mureș with all layers on, switch Relief off and back on, then select Brațul Sfântu Gheorghe in Index. Check that the active mode, visible layers and selected feature are distinguishable in greyscale.
+- **Quiz:** Compare setup, both answer modes, correct and incorrect feedback, a perfect result and mistake review. Use `?seed=59&n=5&topic=area&mode=name` for long names and `?seed=32&n=20&mode=both` for a crowded exam map. Check the transition from answer to feedback on the same phone.
+- **First impression:** Show a reviewer unfamiliar with the design each of three phone screenshots for five seconds, without coaching. In Explore they should identify the selected city and river; in Quiz, what to do and where to answer; after a mistake, the correct answer and how to continue. Record any confusion against the relevant requirement. Passing layout checks alone is not visual approval.
+
 ## Non-functional
 
 | ID | Requirement | Target | Added | State | Completed |
