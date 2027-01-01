@@ -52,6 +52,35 @@ async function offsetTap(page,name,dx,dy) {
 }
 
 for (const [width,height] of [[320,568],[375,667],[430,932]]) {
+  test(`full-width Explore, paired names and scalable controls at ${width}`, async ({page}) => {
+    await page.setViewportSize({width,height});
+    await page.goto(base);
+    const outline = await renderedBox(page.locator('.outline'));
+    expect(outline.width).toBeGreaterThanOrEqual(width*.9);
+    expect(outline.x).toBeGreaterThanOrEqual(0);
+    expect(outline.x+outline.width).toBeLessThanOrEqual(width);
+    for (const selector of ['#panel h2','.water','.place','.water-name']) {
+      const label = page.locator(selector);
+      await expect(label).toBeInViewport({ratio:1});
+      expect(await label.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(18);
+    }
+    const relief = page.locator('[data-layer="area"]');
+    await relief.focus();
+    await page.keyboard.press('Space');
+    await expect(relief).toBeFocused();
+    await expect(relief).toHaveAttribute('aria-pressed','false');
+    await expect(page.locator('.selected-river')).toHaveCount(1);
+    await page.keyboard.press('Space');
+    await expect(page.locator('.water-name')).toHaveText('Mureș');
+    await page.addStyleTag({content:'html { font-size:200% }'});
+    await fits(page);
+    await page.tap('#index');
+    await page.tap('[data-list="river"]');
+    await page.getByRole('button',{name:'Brațul Sfântu Gheorghe',exact:true}).tap();
+    await expect(page.locator('#panel h2')).toHaveText('Brațul Sfântu Gheorghe');
+    await fits(page);
+  });
+
   test(`crowded map answers, feedback and labels stay usable at ${width}`, async ({page}) => {
     await page.setViewportSize({width,height});
     const enter = seed => page.goto(`${base}/?seed=${seed}&n=5&topic=city&mode=map`);
@@ -102,9 +131,13 @@ for (const [width,height] of [[320,568],[375,667],[430,932]]) {
       expect(box.y+box.height).toBeLessThanOrEqual(frame.y+frame.height);
     }
     await label('Dej');
+    await page.tap('#fit');
+    await tapAt(page,cities.find(c=>c.name==='Craiova'));
+    await label('Craiova');
     await page.tap('#index');
     await page.tap('[data-list="river"]');
     await page.getByRole('button',{name:'Brațul Sfântu Gheorghe',exact:true}).tap();
+    await label('Brațul Sfântu Gheorghe');
     for (const id of ['#in','#in','#out']) {
       await page.tap(id);
       await label('Brațul Sfântu Gheorghe');
@@ -152,6 +185,137 @@ for (const [width,height] of [[320,568],[375,667],[430,932]]) {
     }
   });
 }
+
+test('answering never moves the map or puts the next action under a repeated tap', async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  for (const query of ['?seed=59&n=5&topic=area&mode=name','?seed=32&n=20&mode=both']) {
+    const q = makeRound(features,parseRound(query)).questions[0];
+    for (const choice of [q.target,q.choices.findLast(f=>f!==q.target)]) {
+      await page.goto(base+'/'+query);
+      const map = page.locator('#map[data-zoom]');
+      const before = await renderedBox(map);
+      const answer = page.locator(`[data-choice="${choice.id}"]`);
+      await expect(answer).toBeInViewport({ratio:1});
+      const box = await renderedBox(answer);
+      const tap = () => page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
+      await tap();
+      await expect(page.locator('#next')).toBeInViewport({ratio:1});
+      await expect(page.locator('.feedback h2')).toBeInViewport({ratio:1});
+      expect(await map.boundingBox()).toEqual(before);
+      await tap();
+      await expect(page.locator('.feedback h2')).toContainText(q.target.name);
+      await expect(page.locator('progress')).toHaveAttribute('value','1');
+    }
+  }
+});
+
+test('nearby wrong cities retain the national view, with the cross clear of the correction', async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  for (const mode of ['name','map']) {
+    await page.goto(`${base}/?seed=0&n=5&topic=city&mode=${mode}`);
+    const map = page.locator('#map[data-zoom]');
+    const before = await map.getAttribute('viewBox');
+    if (mode==='name') await page.getByRole('button',{name:'Odorheiu Secuiesc'}).tap();
+    else await tapAt(page,cities.find(c=>c.name==='Dumbrăveni'));
+    await expect(page.locator('.feedback.no h2')).toHaveText('Mediaș');
+    await expect(map).toHaveAttribute('viewBox',before);
+    await expect(map).toHaveCSS('outline-style','none');
+    const cross = await renderedBox(page.locator('.cross'));
+    for (const selector of ['.place','.selected-city']) {
+      const b = await renderedBox(page.locator(selector));
+      expect(cross.x>b.x+b.width || cross.x+cross.width<b.x ||
+        cross.y>b.y+b.height || cross.y+cross.height<b.y).toBe(true);
+    }
+  }
+});
+
+test('feedback preserves manual zoom and scroll after enlarged answer choices', async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  await page.goto(`${base}/?seed=33&n=5&topic=city&mode=map`);
+  const map = page.locator('#map[data-zoom]');
+  await page.tap('#in');
+  const zoomed = await map.getAttribute('viewBox');
+  await tapAt(page,cities.find(c=>c.name==='Mediaș'));
+  await expect(page.locator('.feedback h2')).toHaveText('Brăila');
+  await expect(map).toHaveAttribute('viewBox',zoomed);
+  await expect(page.locator('.overview')).toBeInViewport({ratio:1});
+  await page.tap('#fit');
+  await expect(page.locator('.overview')).toHaveCount(0);
+  await expect(page.locator('.selected-city')).toBeInViewport({ratio:1});
+
+  await page.goto(`${base}/?seed=59&n=5&topic=area&mode=name`);
+  await page.addStyleTag({content:'html {font-size:200%}'});
+  const last = page.locator('[data-choice]').last();
+  await last.scrollIntoViewIfNeeded();
+  const scrolled = await map.boundingBox();
+  await last.tap();
+  await expect(page.locator('.feedback.no')).toBeVisible();
+  expect(await map.boundingBox()).toEqual(scrolled);
+  await fits(page);
+  await page.tap('#next');
+  await expect(page.locator('#intro b')).toHaveText('Întrebarea 2 / 5');
+});
+
+test('long relief prompts reserve space for an explicit outcome and the whole correction', async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  const map = page.locator('#map[data-zoom]');
+  for (const seed of [2,30,59]) {
+    const query = `?seed=${seed}&n=5&topic=area&mode=map`;
+    const {target} = makeRound(features,parseRound(query)).questions[0];
+    const other = areas.filter(a=>a!==target).sort((a,b)=>b.name.length-a.name.length)[0];
+    for (const chosen of [target,other]) {
+      await page.goto(base+'/'+query);
+      const before = await renderedBox(map);
+      const view = await map.getAttribute('viewBox');
+      await tapAt(page,chosen);
+      const status = page.locator('.feedback strong');
+      await expect(status).toHaveText(chosen===target ? /^\s*Corect/ : /^Greșit/);
+      await expect(page.locator('.feedback h2')).toHaveText(target.name);
+      for (const selector of ['.feedback strong','.feedback h2','.selected-area','#next']) {
+        await expect(page.locator(selector)).toBeInViewport({ratio:1});
+      }
+      expect(await map.boundingBox()).toEqual(before);
+      await expect(map).toHaveAttribute('viewBox',view);
+    }
+  }
+});
+
+test('the last wrapped option on an exam fits on the smallest phone', async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  for (const [seed,mode,end] of [[8,'name',13],[5,'both',18]]) {
+    const query = `?seed=${seed}&n=20&mode=${mode}`;
+    await page.goto(base+'/'+query);
+    for (const q of makeRound(features,parseRound(query)).questions.slice(0,end)) {
+      const answer = q.mode==='map' ? page.locator(`[data-number="${q.marker}"] text`) : page.locator('[data-choice]').last();
+      if (q.mode==='name') await expect(answer).toBeInViewport({ratio:1});
+      await answer.tap();
+      await page.tap('#next');
+    }
+  }
+});
+
+test('exam names identify their category and final answers fit without scrolling', async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  const query = '?seed=32&n=20&mode=both';
+  await page.goto(base+'/'+query);
+  const map = page.locator('#map[data-zoom]');
+  for (const q of makeRound(features,parseRound(query)).questions) {
+    if (q.number===6 || q.number===10) {
+      await expect(page.locator('#intro h1')).toContainText(q.number===6 ? 'orașul: Bistrița' : 'râul: Bistrița');
+    }
+    const target = q.mode==='map' ? page.locator(`[data-number="${q.marker}"] text`) : page.locator('[data-choice]').last();
+    await expect(target).toBeInViewport({ratio:1});
+    const box = await renderedBox(map);
+    const view = await map.getAttribute('viewBox');
+    await target.tap();
+    await expect(page.locator('#next')).toBeInViewport({ratio:1});
+    await expect(page.locator('.feedback h2')).toBeInViewport({ratio:1});
+    expect(await map.boundingBox()).toEqual(box);
+    await expect(map).toHaveAttribute('viewBox',view);
+    await page.tap('#next');
+  }
+});
 
 test('exam review never obscures Brăila badge 5 with the wrong Făurei mark', async ({page}) => {
   await page.goto(`${base}/?seed=8&n=20&topic=all&mode=both`);

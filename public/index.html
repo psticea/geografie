@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f9f6eb">
+  <meta name="theme-color" content="#ffffff">
   <title>Geografie · România</title>
   <link rel="icon" href="compass.svg">
   <link rel="stylesheet" href="style.css">
@@ -11,13 +11,13 @@
 </head>
 <body>
   <header>
-    <div class="brand"><img src="compass.svg" width="38" height="38" alt="">Geografie</div>
+    <div class="brand"><img src="compass.svg" width="30" height="30" alt="">Geografie</div>
     <nav aria-label="Activitate">
       <button id="explore">Explorează</button>
       <button id="quiz">Quiz</button>
     </nav>
     <button id="menu" aria-label="Meniu" aria-haspopup="dialog">
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5H22M2 12H22M2 19H22" stroke="currentColor" stroke-width="2"/></svg>
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6H21M3 12H21M3 18H21"/></svg>
     </button>
   </header>
   <main>
@@ -25,20 +25,25 @@
     <div id="atlas">
       <div id="sheet">
         <svg id="map" role="application" aria-label="Harta României. Folosește săgețile pentru a naviga și Enter pentru a alege."></svg>
-        <div class="north" aria-hidden="true">N<svg viewBox="0 0 24 36"><path d="M12 1L22 35L12 28L2 35Z" fill="#243e3b"/><path d="M12 6L19 30L12 26Z" fill="#f9f6eb"/></svg></div>
+        <div class="north" aria-hidden="true">N<svg viewBox="0 0 24 32"><path d="M12 2L22 29L12 23L2 29Z" fill="currentColor"/><path d="M12 8L19 25L12 21Z" fill="white"/></svg></div>
       </div>
       <div class="tools">
-        <button id="index">Index</button>
+        <button id="index" aria-haspopup="dialog">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5H4M3 12H4M3 19H4M9 5H21M9 12H21M9 19H21"/></svg>Index
+        </button>
         <span id="hint" role="status"></span>
-        <button id="out" aria-label="Micșorează">−</button>
-        <button id="fit" aria-label="Harta întreagă"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M2 8V2H8 M14 2H20V8 M20 14V20H14 M8 20H2V14" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-        <button id="in" aria-label="Mărește">+</button>
+        <div id="step"></div>
+        <div class="zoom" role="group" aria-label="Scara hărții">
+          <button id="out" aria-label="Micșorează"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12H19"/></svg></button>
+          <button id="fit" aria-label="Harta întreagă"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16"/></svg></button>
+          <button id="in" aria-label="Mărește"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12H19M12 5V19"/></svg></button>
+        </div>
       </div>
     </div>
     <section id="panel" aria-live="polite"></section>
   </main>
   <dialog id="settings" aria-labelledby="dialog-title">
-    <div class="row"><h2 id="dialog-title"></h2><button id="close" aria-label="Închide">×</button></div>
+    <div class="row"><h2 id="dialog-title"></h2><button id="close" aria-label="Închide"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M5 19L19 5"/></svg></button></div>
     <div id="content"></div>
   </dialog>
   <noscript>Activează JavaScript pentru a folosi harta.</noscript>
