@@ -16,6 +16,13 @@ test('replay carries only the questions, not the answers or previous query', () 
   assert.equal(parseRound('?seed=3&n=21'), null);
 });
 
+test('no supplementary stream can be submitted as a river answer', () => {
+  const round = makeRound(features, {count:5, seed:7, mode:'map', topic:'river'});
+  const local = features.filter(f=>f.local);
+  assert.equal(local.length,19);
+  for (const stream of local) assert.equal(answer(round,stream),round);
+});
+
 test('five, ten and twenty questions: immediate, immutable feedback; only advance moves on', () => {
   for (const count of [5, 10, 20]) {
     let round = makeRound(features, { count, topic: 'all', mode: 'both', seed: 42 });
@@ -31,6 +38,26 @@ test('five, ten and twenty questions: immediate, immutable feedback; only advanc
     }
     assert.equal(round.index, count);
     assert.deepEqual(mistakes(round), round.questions.filter(q => q.number % 2));
+  }
+});
+
+test('exam badge outlines clear the reset frame and each other on small screens', () => {
+  for (const seed of [5,32,108,242,324,504,601,709,841,1011]) {
+    const {questions} = makeRound(features,{seed,count:20,topic:'all',mode:'both'});
+    for (const width of [298,302,320,375]) {
+      const pixel = 1160/width;
+      const markers = positionNumbers(questions,pixel);
+      for (const [i,m] of markers.entries()) {
+        const room = Math.min(m.x+18,1142-m.x,m.y+10,820-m.y)/pixel;
+        assert.ok(room >= (m.number>12 ? 11 : 10)+1.25,`clipped badge ${m.number}, seed ${seed}`);
+        for (const n of markers.slice(i+1)) {
+          const dx = Math.abs(m.x-n.x)/pixel, dy = Math.abs(m.y-n.y)/pixel;
+          const gap = m.number>12 ? Math.hypot(dx,dy)-22 : n.number>12 ?
+            Math.hypot(Math.max(0,dx-10),Math.max(0,dy-10))-11 : Math.max(dx,dy)-20;
+          assert.ok(gap>=1.4,`badges ${m.number} and ${n.number}, seed ${seed} at ${width}`);
+        }
+      }
+    }
   }
 });
 

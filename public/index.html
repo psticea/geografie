@@ -21,7 +21,7 @@
     </button>
   </header>
   <main>
-    <section id="intro" aria-live="polite"></section>
+    <section id="intro"></section>
     <div id="atlas">
       <div id="sheet">
         <svg id="map" role="application" aria-label="Harta României. Folosește săgețile pentru a naviga și Enter pentru a alege."></svg>
@@ -34,13 +34,16 @@
         <span id="hint" role="status"></span>
         <div id="step"></div>
         <div class="zoom" role="group" aria-label="Scara hărții">
+          <button id="west" aria-label="Spre vest"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5L8 12L15 19"/></svg></button>
           <button id="out" aria-label="Micșorează"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12H19"/></svg></button>
-          <button id="fit" aria-label="Harta întreagă"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16"/></svg></button>
+          <button id="fit" aria-label="Harta întreagă"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16"/></svg><span>Harta întreagă</span></button>
           <button id="in" aria-label="Mărește"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12H19M12 5V19"/></svg></button>
+          <button id="east" aria-label="Spre est"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5L16 12L9 19"/></svg></button>
         </div>
       </div>
     </div>
-    <section id="panel" aria-live="polite"></section>
+    <section id="panel"></section>
+    <div id="announcement" role="status" class="sr-only"></div>
   </main>
   <dialog id="settings" aria-labelledby="dialog-title">
     <div class="row"><h2 id="dialog-title"></h2><button id="close" aria-label="Închide"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M5 19L19 5"/></svg></button></div>

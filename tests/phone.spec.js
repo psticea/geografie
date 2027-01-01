@@ -18,9 +18,15 @@ test.beforeEach(async ({page}) => {
 async function fits(page) {
   const overflow = await page.evaluate(() => [...document.querySelectorAll('button,h1,h2,p,main')]
     .filter(el => el.clientWidth > 0 && (el.scrollWidth > el.clientWidth+1 || el.getBoundingClientRect().right > innerWidth+1 ||
-      (el.matches('button') && el.getBoundingClientRect().height < 44)))
+      (el.matches('button') && (el.getBoundingClientRect().height < 44 || el.getBoundingClientRect().width < 44))))
     .map(el => el.textContent));
   expect(overflow).toEqual([]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
+}
+
+async function enlarge(page) {
+  await page.addStyleTag({content:':root { font-size:200% }'});
+  await expect(page.locator('html')).toHaveCSS('font-size','32px');
 }
 
 // A cold first ResizeObserver notification can replace SVG descendants
@@ -72,7 +78,7 @@ for (const [width,height] of [[320,568],[375,667],[430,932]]) {
     await expect(page.locator('.selected-river')).toHaveCount(1);
     await page.keyboard.press('Space');
     await expect(page.locator('.water-name')).toHaveText('Mureș');
-    await page.addStyleTag({content:'html { font-size:200% }'});
+    await enlarge(page);
     await fits(page);
     await page.tap('#index');
     await page.tap('[data-list="river"]');
@@ -230,7 +236,7 @@ test('nearby wrong cities retain the national view, with the cross clear of the 
   }
 });
 
-test('feedback preserves manual zoom and scroll after enlarged answer choices', async ({page}) => {
+test('feedback reveals distant mistakes in place and retains touch scroll after enlarged choices', async ({page}) => {
   await page.setViewportSize({width:320,height:568});
   await page.goto(`${base}/?seed=33&n=5&topic=city&mode=map`);
   const map = page.locator('#map[data-zoom]');
@@ -238,14 +244,14 @@ test('feedback preserves manual zoom and scroll after enlarged answer choices', 
   const zoomed = await map.getAttribute('viewBox');
   await tapAt(page,cities.find(c=>c.name==='Mediaș'));
   await expect(page.locator('.feedback h2')).toHaveText('Brăila');
-  await expect(map).toHaveAttribute('viewBox',zoomed);
-  await expect(page.locator('.overview')).toBeInViewport({ratio:1});
+  await expect(map).not.toHaveAttribute('viewBox',zoomed);
+  await expect(page.locator('.selected-city')).toBeInViewport({ratio:1});
+  await expect(page.locator('.cross')).toBeInViewport({ratio:1});
   await page.tap('#fit');
-  await expect(page.locator('.overview')).toHaveCount(0);
   await expect(page.locator('.selected-city')).toBeInViewport({ratio:1});
 
   await page.goto(`${base}/?seed=59&n=5&topic=area&mode=name`);
-  await page.addStyleTag({content:'html {font-size:200%}'});
+  await enlarge(page);
   const last = page.locator('[data-choice]').last();
   await last.scrollIntoViewIfNeeded();
   const scrolled = await map.boundingBox();
@@ -254,7 +260,7 @@ test('feedback preserves manual zoom and scroll after enlarged answer choices', 
   expect(await map.boundingBox()).toEqual(scrolled);
   await fits(page);
   await page.tap('#next');
-  await expect(page.locator('#intro b')).toHaveText('Întrebarea 2 / 5');
+  await expect(page.locator('#intro b .sr-only')).toHaveText('Întrebarea 2 din 5');
 });
 
 test('long relief prompts reserve space for an explicit outcome and the whole correction', async ({page}) => {
@@ -302,7 +308,7 @@ test('exam names identify their category and final answers fit without scrolling
   const map = page.locator('#map[data-zoom]');
   for (const q of makeRound(features,parseRound(query)).questions) {
     if (q.number===6 || q.number===10) {
-      await expect(page.locator('#intro h1')).toContainText(q.number===6 ? 'orașul: Bistrița' : 'râul: Bistrița');
+      await expect(page.locator('#intro h1')).toContainText(q.number===6 ? 'orașul Bistrița' : 'râul Bistrița');
     }
     const target = q.mode==='map' ? page.locator(`[data-number="${q.marker}"] text`) : page.locator('[data-choice]').last();
     await expect(target).toBeInViewport({ratio:1});
@@ -453,7 +459,7 @@ test('start both short lengths from home and retry without keeping score', async
   for (const count of [5,10]) {
     await page.tap(`[data-count="${count}"]`);
     await page.tap('#start');
-    await expect(page.locator('#intro b')).toHaveText(`Întrebarea 1 / ${count}`);
+    await expect(page.locator('#intro b .sr-only')).toHaveText(`Întrebarea 1 din ${count}`);
     const link = page.url();
     await playThrough(page, () => false);
     await page.tap('#retry');
@@ -470,7 +476,8 @@ async function playThrough(page, misses, mouse = false) {
   const incorrect = [];
   for (const q of questions) {
     const wrong = misses(q);
-    await expect(page.locator('#intro b')).toHaveText(`Întrebarea ${q.number} / ${config.count}`);
+    await expect(page.locator('#intro b .sr-only')).toHaveText(`Întrebarea ${q.number} din ${config.count}`);
+    await expect(page.locator('#intro b [aria-hidden]')).toHaveText(`${q.number} / ${config.count}`);
     await expect(page.locator('#map .place')).toHaveCount(0);
     const eligible = q.mode === 'name' ? q.choices : (config.count === 20 ? questions.map(item => item.target) : quizFeatures);
     const picked = wrong ? eligible.find(f => f !== q.target && f.type === q.target.type) : q.target;
@@ -481,10 +488,16 @@ async function playThrough(page, misses, mouse = false) {
     } else if (config.count === 20) {
       const marker = questions.find(item => item.target === picked).marker;
       await page.locator(`[data-number="${marker}"] text`)[mouse ? 'click':'tap']();
-    } else if (mouse) {
-      const box = await renderedBox(page.locator('#map[data-zoom]'));
-      await page.mouse.click(box.x+(picked.x+18)*box.width/1160, box.y+(picked.y+10)*box.height/830);
-    } else await tapAt(page,picked);
+    } else {
+      await page.tap('#fit');
+      if (mouse) {
+        const pt = await page.locator('#map').evaluate((svg,{x,y})=>{
+          const p = new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());
+          return [p.x,p.y];
+        },picked);
+        await page.mouse.click(...pt);
+      } else await tapAt(page,picked);
+    }
     await expect(page.locator(wrong ? '.feedback.no' : '.feedback.yes')).toContainText(q.target.name,{timeout:1400});
     await expect(page.locator('progress')).toHaveAttribute('value',String(q.number));
     await expect(page.locator(({city:'.selected-city',river:'.selected-river',area:'.selected-area'})[q.target.type])).toHaveCount(1);
@@ -538,5 +551,396 @@ test('copy from results, replay in a separate context, same ordered prompts, new
       await fresh.locator('.choices button').last().click();
       await fresh.click('#next');
     }
+  } finally { await fresh.close(); }
+});
+
+test('keyboard focus follows the final long choice to the visible result action at 200%', async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  await page.goto(`${base}/?seed=6&n=5&topic=area&mode=name`);
+  await enlarge(page);
+  for (let i=1;i<=5;i++) {
+    await page.locator('[data-choice]').last().focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#next')).toBeFocused();
+    await expect(page.locator('#next')).toBeInViewport({ratio:1});
+    await fits(page);
+    if (i===5) await expect(page.locator('#next')).toHaveAccessibleName('Vezi rezultatul');
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.locator('#intro h1')).toContainText('Rezultat:');
+  await fits(page);
+});
+
+test('a second Next tap cannot answer, pan or zoom the new question', async ({page}) => {
+  for (const [width,height,n,topic,delay,seed] of [
+    [375,667,5,'all',200,3], [320,568,5,'all',150,3],
+    [375,667,5,'city',150,3], [375,667,5,'river',200,3],
+    [390,664,10,'all',150,7], [412,732,10,'all',200,7],
+    [320,568,20,'all',200,3]
+  ]) {
+    const query = `?seed=${seed}&n=${n}&topic=${topic}&mode=both`;
+    const [q] = makeRound(features,parseRound(query)).questions;
+    await page.setViewportSize({width,height});
+    await page.goto(base+'/'+query);
+    if (q.mode==='name') await page.tap(`[data-choice="${q.target.id}"]`);
+    else if (q.marker) await page.tap(`[data-number="${q.marker}"] text`);
+    else await tapAt(page,q.target);
+    await expect(page.locator('.feedback.yes')).toBeVisible();
+    const box = await renderedBox(page.locator('#next'));
+    const tap = (offset=0) => page.touchscreen.tap(box.x+box.width/2+offset,box.y+box.height/2);
+    await tap();
+    const map = page.locator('#map');
+    const view = await map.getAttribute('viewBox');
+    await page.waitForTimeout(delay);
+    await tap(delay===150 ? 4 : 0);
+    await expect(page.locator('#intro b [aria-hidden]')).toHaveText(`2 / ${n}`);
+    await expect(page.locator('progress')).toHaveAttribute('value','1');
+    await expect(page.locator('#intro')).toContainText('Scor: 1');
+    await expect(page.locator('.feedback')).toHaveCount(0);
+    await expect(page.locator('#hint')).toBeEmpty();
+    await expect(map).toHaveAttribute('viewBox',view);
+    if (q.mode==='name') {
+      await map.focus();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+    } else await page.locator('[data-choice]').last().tap();
+    await expect(page.locator('progress')).toHaveAttribute('value','2');
+  }
+});
+
+test('repeated start and retry taps leave the first question untouched', async ({page}) => {
+  for (const [width,height,count,mode] of [
+    [320,568,5,'both'],[375,667,5,'name'],[390,844,10,'map'],[430,932,5,'both'],
+    [320,568,20,'map'],[375,667,20,'name'],[1280,800,20,'both'],[1280,800,5,'name']
+  ]) {
+    await page.setViewportSize({width,height});
+    await page.goto(base);
+    await page.tap('#quiz');
+    await page.tap(`[data-count="${count}"]`);
+    await page.tap(`[data-mode="${mode}"]`);
+    await page.evaluate(()=>{ crypto.getRandomValues = values => { values[0]=4; return values; }; });
+    const submit = async () => {
+      if (await page.locator('[data-choice]').count()) await page.locator('[data-choice]').first().press('Enter');
+      else {
+        await page.focus('#map');
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('Enter');
+      }
+    };
+    for (const id of ['start','retry']) {
+      const button = page.locator(`#${id}`);
+      await button.scrollIntoViewIfNeeded();
+      const box = await renderedBox(button);
+      const x = box.x+box.width/2, y = box.y+box.height/2;
+      const tap = () => width>=930 ? page.mouse.click(x,y) : page.touchscreen.tap(x,y);
+      await tap();
+      const view = await page.locator('#map').getAttribute('viewBox');
+      await page.waitForTimeout(id==='start' ? 120 : 200);
+      await tap();
+      await expect(page.locator('#intro b [aria-hidden]')).toHaveText(`1 / ${count}`);
+      await expect(page.locator('progress')).toHaveAttribute('value','0');
+      await expect(page.locator('#hint')).toBeEmpty();
+      await expect(page.locator('#map')).toHaveAttribute('viewBox',view);
+      await expect(page.locator('.feedback')).toHaveCount(0);
+      await submit();
+      await expect(page.locator('progress')).toHaveAttribute('value','1');
+      if (id==='start') for (let i=1;i<=count;i++) {
+        await page.locator('#next').press('Enter');
+        if (i<count) await submit();
+      }
+    }
+  }
+});
+
+test('double-clicking the desktop final action cannot restart a perfect quiz', async ({page}) => {
+  await page.setViewportSize({width:1280,height:800});
+  const query = '?seed=3&n=5&topic=city&mode=name';
+  await page.goto(base+'/'+query);
+  for (const q of makeRound(features,parseRound(query)).questions) {
+    await page.click(`[data-choice="${q.target.id}"]`);
+    if (q.number<5) await page.click('#next');
+  }
+  const box = await renderedBox(page.getByRole('button',{name:'Vezi rezultatul'}));
+  await page.mouse.dblclick(box.x+box.width/2,box.y+box.height/2,{delay:100});
+  await expect(page.locator('#intro h1')).toHaveText('Rezultat: 5 / 5');
+  await page.focus('#retry');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('progress')).toHaveAttribute('value','0');
+});
+
+test('exam arrow keys reach every printed marker without following the answer key', async ({page}) => {
+  await page.goto(`${base}/?seed=32&n=20&mode=map`);
+  const map = page.locator('#map');
+  for (let i=1;i<=20;i++) {
+    await map.focus();
+    const ordinal = i<=6 ? i : i<=12 ? i-6 : i-12;
+    for (let j=0;j<ordinal;j++) await page.keyboard.press('ArrowRight');
+    const locator = await page.locator('.key-focus').evaluate(node=>
+      `translate(${node.getAttribute('cx')} ${node.getAttribute('cy')})`);
+    expect(await page.locator(`[data-number="${i}"]`).getAttribute('transform')).toContain(locator);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#next')).toBeFocused();
+    await page.keyboard.press('Enter');
+  }
+  // No question in seed 32 has the same ordinal and printed number.
+  await expect(page.locator('#intro h1')).toHaveText('Rezultat: 0 / 20');
+});
+
+for (const [seed,width,height] of [[7,375,667],[3,320,568],[32,375,667]]) {
+  test(`double-tapping review navigation cannot replay exam ${seed}`, async ({page}) => {
+    await page.setViewportSize({width,height});
+    const query = `?seed=${seed}&n=20&mode=name`;
+    await page.goto(base+'/'+query);
+    const wrong = makeRound(features,parseRound(query)).questions.filter(q=>q.choices[0]!==q.target);
+    for (let i=0;i<20;i++) {
+      await page.locator('[data-choice]').first().tap();
+      await page.tap('#next');
+    }
+    const index = seed===7 ? wrong.findIndex(q=>q.target.name==='Târgoviște') :
+      wrong.findIndex((q,i)=>q.target.type==='city' && wrong[i+1]?.target.type==='river');
+    expect(index).toBeGreaterThanOrEqual(0);
+    for (let i=0;i<index;i++) await page.tap('#forward');
+    await expect(page.locator('.feedback h2')).toContainText(wrong[index].target.name);
+    const box = await renderedBox(page.locator('#forward'));
+    const twice = () => page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
+    await twice();
+    await page.waitForTimeout(200);
+    await twice();
+    await expect(page.locator('#intro h1')).toHaveText(`Rezultat: ${20-wrong.length} / 20`);
+    await expect(page.locator('.feedback h2')).toContainText(wrong[index+2].target.name);
+    await page.tap('#previous');
+    await expect(page.locator('.feedback h2')).toContainText(wrong[index+1].target.name);
+    await fits(page);
+  });
+}
+
+test('all 57 courses remain aligned with cities without becoming answers or advance clues', async ({page}) => {
+  await page.goto(base);
+  const courses = () => page.locator('.river-course').evaluateAll(nodes=>nodes.map(n=>[n.dataset.id,n.getAttribute('d')]));
+  const original = await courses();
+  expect(original).toHaveLength(57);
+  await page.tap('[data-layer="river"]');
+  await page.tap('[data-layer="area"]');
+  await tapAt(page,rivers.find(r=>r.name==='Olt'));
+  // The Olt also runs past Slatina. A nearby city may be selected, never the course.
+  await expect(page.locator('.locator')).toHaveCount(0);
+  await expect(page.locator('#panel h2')).not.toHaveText('Olt');
+  await tapAt(page,cities.find(c=>c.name==='Arad'));
+  await expect(page.locator('.water')).toContainText('Mureș');
+  await page.tap('#in');
+  await page.mouse.move(175,180);await page.mouse.down();await page.mouse.move(85,170);await page.mouse.up();
+  expect(await courses()).toEqual(original);
+  expect(await page.locator('#map').evaluate(svg=>[...svg.querySelectorAll('.town,.river-course')].every(el=>
+    el.getScreenCTM().toString()===svg.getScreenCTM().toString()))).toBe(true);
+  await page.tap('#fit');
+  await page.tap('[data-layer="river"]');
+  expect(await courses()).toEqual(original);
+  await page.tap('[data-layer="river"]'); await page.tap('[data-layer="city"]');
+  await expect(page.locator('.river-course')).toHaveCount(0);
+  await page.setViewportSize({width:1280,height:800});
+  await page.tap('#quiz'); await page.tap('[data-topic="city"]');
+  expect(await courses()).toEqual(original);
+  for (const query of ['?seed=47&topic=city&mode=map','?seed=17&topic=city&mode=name','?seed=32&n=20&mode=both']) {
+    await page.goto(base+'/'+query);
+    expect(await courses()).toEqual(original);
+    await expect(page.locator('.caption,.selected-river')).toHaveCount(0);
+    if (query.includes('mode=map')) {
+      await expect(page.locator('#intro h1')).toHaveText('Găsește orașul Buzău');
+      await tapAt(page,cities.find(c=>c.name==='Buzău'));
+      await expect(page.locator('.feedback.yes')).toBeVisible();
+    } else await page.locator('[data-choice]').first().tap();
+    expect(await courses()).toEqual(original);
+  }
+  await page.goto(`${base}/?seed=7&topic=river&mode=map`);
+  await expect(page.locator('#intro h1')).toHaveText('Găsește râul Buzău');
+});
+
+async function insideMap(page,selector,verticalOnly=false) {
+  const frame = await renderedBox(page.locator('#map[data-zoom]'));
+  const boxes = await page.locator(selector).evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
+  expect(boxes.length).toBeGreaterThan(0);
+  for (const box of boxes) {
+    expect(box.top).toBeGreaterThanOrEqual(frame.y-.1);
+    expect(box.bottom).toBeLessThanOrEqual(frame.y+frame.height+.1);
+    if (!verticalOnly) {
+      expect(box.left).toBeGreaterThanOrEqual(frame.x-.1);
+      expect(box.right).toBeLessThanOrEqual(frame.x+frame.width+.1);
+    }
+  }
+}
+
+test('southern exam badges and numerals fit on opening and after reset', async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  for (const seed of [504,108,601,841]) {
+    await page.goto(`${base}/?seed=${seed}&n=20&mode=both`);
+    await expect(page.locator('.badge')).toHaveCount(20);
+    await insideMap(page,'.number .badge,.number text');
+    await page.tap('#in');
+    await page.tap('#fit');
+    await insideMap(page,'.number .badge,.number text');
+  }
+});
+
+test('correct off-anchor river and relief taps keep the visible reach in place', async ({page}) => {
+  await page.setViewportSize({width:375,height:667});
+  const map = page.locator('#map');
+  for (const [seed,topic,x,y,steps] of [[42,'river',158,582,2],[64,'area',578,564,3]]) {
+    await page.goto(`${base}/?seed=${seed}&n=5&topic=${topic}&mode=map`);
+    for (let i=0;i<steps;i++) await page.tap('#in');
+    const box = await renderedBox(map);
+    const [px,py] = await map.evaluate((svg,[x,y])=>{
+      const pt = new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());
+      return [pt.x,pt.y];
+    },[x,y]);
+    const sx = px<166 ? 30 : 340, sy = box.y+box.height-30;
+    await page.mouse.move(sx,sy);
+    await page.mouse.down();
+    await page.mouse.move(sx+166-px,sy+box.y+box.height/2-py,{steps:8});
+    await page.mouse.up();
+    const view = await map.getAttribute('viewBox');
+    await tapAt(page,{x,y});
+    await expect(page.locator('.feedback.yes')).toBeVisible();
+    await expect(map).toHaveAttribute('viewBox',view);
+    if (topic==='river') await insideMap(page,'.locator');
+    else await expect(page.locator('.selected-area')).toBeInViewport();
+  }
+});
+
+test('local-stream disclosure fits below a wrong city without resizing the map', async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  for (const seed of [6,17,34]) {
+    await page.goto(`${base}/?seed=${seed}&n=5&topic=city&mode=map`);
+    const frame = await renderedBox(page.locator('#map[data-zoom]'));
+    await tapAt(page,cities.find(f=>f.name==='Mediaș'));
+    await expect(page.locator('.feedback.no .note')).toBeInViewport({ratio:1});
+    await expect(page.locator('.feedback h2')).toBeInViewport({ratio:1});
+    expect(await page.locator('#map').boundingBox()).toEqual(frame);
+    expect(await page.evaluate(()=>scrollY)).toBe(0);
+  }
+});
+
+test('short portrait openings hide west/east answers, frame complete marked features and rotate', async ({page}) => {
+  const map = page.locator('#map');
+  for (const [width,height,count] of [[320,568,5],[375,667,10],[430,932,5],[1280,800,10]]) {
+    await page.setViewportSize({width,height});
+    const open = (seed,mode,topic='city')=>page.goto(`${base}/?seed=${seed}&n=${count}&topic=${topic}&mode=${mode}`);
+    await open(17,'map');
+    await insideMap(page,'.outline',true);
+    const view = await map.getAttribute('viewBox');
+    await open(7,'map');
+    await expect(map).toHaveAttribute('viewBox',view);
+    await expect(page.locator('.selected-city,.selected-river,.caption')).toHaveCount(0);
+    if (width<500) {
+      expect(Number(await map.getAttribute('data-zoom'))).toBeGreaterThan(1);
+      await page.tap('#west');
+      await insideMap(page,'.town[data-id="23"]');
+      await page.tap('#east');
+      await insideMap(page,'.town[data-id="58"]');
+    } else await insideMap(page,'.outline');
+    await page.tap('#fit');
+    await insideMap(page,'.outline');
+    await expect(page.locator('progress')).toHaveAttribute('value','0');
+    for (const seed of [7,17]) {
+      await open(seed,'name');
+      await insideMap(page,'.selected-city');
+      await expect(page.locator('.selected-river,.caption')).toHaveCount(0);
+    }
+    await open(42,'name','river');
+    await insideMap(page,'.selected-river,.locator');
+    await insideMap(page,'.outline',true);
+  }
+  await page.setViewportSize({width:375,height:667});
+  await page.goto(`${base}/?seed=7&topic=city&mode=map`);
+  const dot = await renderedBox(page.locator('.town[data-id="19"]'));
+  await page.mouse.move(dot.x+2,dot.y+2); await page.mouse.down();
+  await page.mouse.move(10,dot.y+2,{steps:4}); await page.mouse.up();
+  await insideMap(page,'.town[data-id="58"]');
+  await expect(page.locator('progress')).toHaveAttribute('value','0');
+  await page.setViewportSize({width:667,height:375});
+  await expect(map).toHaveAttribute('data-zoom','1.00');
+  await insideMap(page,'.outline');
+  await page.tap('#explore'); await page.tap('#leave');
+  await insideMap(page,'.outline');
+});
+
+test('exam retains the camera for hidden targets, recovers the next badge and keeps the same sheet', async ({page}) => {
+  await page.goto(`${base}/?seed=32&n=20&mode=both`);
+  const map = page.locator('#map');
+  const markers = () => page.locator('.number').evaluateAll(nodes=>nodes.map(n=>[n.dataset.number,n.getAttribute('transform').split(' scale')[0]]));
+  const sheet = await markers();
+  expect(sheet).toHaveLength(20);
+  await insideMap(page,'.badge');
+  await page.tap('#in'); await page.tap('#in');
+  const zoom = await map.getAttribute('viewBox');
+  await page.getByRole('button',{name:'Turnu Măgurele'}).tap();
+  await expect(map).toHaveAttribute('viewBox',zoom);
+  await page.tap('#next');
+  await expect(map).toHaveAttribute('viewBox',zoom);
+  await expect(page.locator('.number.active')).toHaveCount(0);
+  await page.tap('#fit');
+  await page.tap('[data-number="4"] text');
+  await page.tap('#in'); await page.tap('#in');
+  const west = await map.getAttribute('viewBox');
+  await page.tap('#next');
+  await expect(map).not.toHaveAttribute('viewBox',west);
+  await insideMap(page,'.number.active');
+  expect(await markers()).toEqual(sheet);
+  await page.tap('#fit');
+  await insideMap(page,'.badge');
+});
+
+test('a western wrong tap reveals Sulina and stays legible in review', async ({page}) => {
+  const query = '?seed=7&n=5&topic=city&mode=map';
+  await page.goto(base+'/'+query);
+  const map = page.locator('#map');
+  const frame = await renderedBox(map);
+  const west = cities.find(c=>c.name==='Sânnicolau Mare');
+  await page.tap('#west');
+  await tapAt(page,west);
+  await expect(page.locator('.feedback h2')).toHaveText('Sulina');
+  await insideMap(page,'.cross,.selected-city');
+  expect(await map.boundingBox()).toEqual(frame);
+  await page.tap('#next');
+  for (const q of makeRound(features,parseRound(query)).questions.slice(1)) {
+    await page.tap('#fit');
+    await tapAt(page,q.target);
+    await page.tap('#next');
+  }
+  await expect(page.locator('#intro h1')).toHaveText('Rezultat: 4 / 5');
+  await expect(page.locator('.feedback')).toContainText(west.name);
+  await insideMap(page,'.cross,.selected-city');
+  await expect(page.locator('.river-course')).toHaveCount(rivers.length);
+});
+
+test('help and clipboard preserve the current answer and zoom, not the shared attempt', async ({page,context,browser}) => {
+  await context.grantPermissions(['clipboard-read','clipboard-write']);
+  await page.goto(`${base}/?seed=7&n=5&topic=city&mode=name`);
+  const view = () => page.locator('#map').getAttribute('viewBox');
+  const initial = await view();
+  const choices = await page.locator('[data-choice]').allTextContents();
+  await page.getByRole('button',{name:'Sulina',exact:true}).tap();
+  await page.tap('#in');
+  const zoom = await view();
+  expect(zoom).not.toBe(initial);
+  const read = () => page.locator('#intro,.feedback').allTextContents();
+  const status = await read();
+  await expect(page.locator('#announcement')).toContainText('Corect!');
+  await expect(page.locator('.feedback[role="status"],[aria-live] .feedback')).toHaveCount(0);
+  await page.tap('#menu');
+  await page.getByText('Ajutor',{exact:true}).tap();
+  await expect(page.locator('details p').first()).toBeVisible();
+  await page.tap('#share');
+  await expect(page.locator('#message')).toContainText('Link copiat');
+  const link = await page.evaluate(()=>navigator.clipboard.readText());
+  await page.tap('#close');
+  expect(await view()).toBe(zoom);
+  expect(await read()).toEqual(status);
+  const fresh = await browser.newPage({viewport:page.viewportSize()});
+  try {
+    await fresh.goto(link);
+    await expect(fresh.locator('#map')).toHaveAttribute('viewBox',initial);
+    await expect(fresh.locator('#intro')).toContainText('Scor: 0');
+    await expect(fresh.locator('progress')).toHaveAttribute('value','0');
+    expect(await fresh.locator('[data-choice]').allTextContents()).toEqual(choices);
   } finally { await fresh.close(); }
 });
