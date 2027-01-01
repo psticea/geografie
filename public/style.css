@@ -15,7 +15,7 @@
   -webkit-text-size-adjust:100%;
 }
 * { box-sizing:border-box }
-body { margin:0 auto; max-width:760px; padding-bottom:24px }
+body { margin:0 auto; max-width:760px; padding-bottom:12px }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 button,input { font:inherit; color:inherit }
 button,.brand,nav,header,.row,.tools,.zoom,.check,.place-pair,.water,.feedback strong,.results #intro h2 {
@@ -102,10 +102,17 @@ nav button:focus-visible,#map:focus-visible,.directory button:focus-visible { ou
   padding-block:10px;
   border-bottom:1px solid var(--line);
 }
-#index { padding-inline:0 8px }
+#index,#layers { padding-inline:0 6px; font-size:.875rem; gap:5px }
 .zoom { margin-left:auto; gap:0; background:var(--soft); border-radius:10px }
 .zoom button { width:44px }
-#west,#east,#fit span { display:none }
+#west,#east,#fit span,#overview,.explore #fit svg:first-child { display:none }
+.explore #fit { width:auto; flex-direction:column; gap:0; padding:3px 5px; font-size:.875rem }
+#overview { height:27px; width:42px; fill:#fff; stroke:var(--ink); stroke-width:36 }
+#overview rect { fill:#074cba33; stroke:var(--water); stroke-width:45 }
+.explore #overview,.search #step:empty + .zoom #fit #overview { display:block }
+.explore #fit span { display:block }
+.explore .tools { padding-block:5px }
+.explore #hint:not(:empty) { order:1; flex-basis:100% }
 .play #step:empty + .zoom { margin-inline:auto; max-width:100% }
 .play #step:empty + .zoom #fit { width:auto; font-size:.875rem }
 .play #step:empty + .zoom #fit span { display:block }
@@ -130,12 +137,22 @@ nav button:focus-visible,#map:focus-visible,.directory button:focus-visible { ou
 .h5 { fill:#b9e2d3 }
 .river-course { fill:none; stroke:#19598c; stroke-width:1.45; pointer-events:none }
 .town { fill:#182533; stroke:white; stroke-width:1.15 }
+.bearing { fill:#172a41; stroke:#fffff9; stroke-width:3.5; stroke-linejoin:round; paint-order:stroke; font-size:.875rem; font-weight:600 }
+.explore .town { stroke-width:1.6 }
+.explore .river-course { stroke-width:1.85 }
+.streams .river-course { stroke-width:2.4 }
+.river-course.comparison-course { stroke:var(--water); stroke-width:2.6 }
+.explore .region { stroke-dasharray:3 2 }
 .selected-area { fill:url(#ink); stroke:var(--area-edge,#842d16); stroke-width:3 }
 #ink rect { fill:var(--area-fill,#ffead2) }
 #ink path { stroke:var(--area-edge,#9d4425) }
 .selected-river path { fill:none; stroke:white; stroke-width:8 }
 .selected-river path+path { stroke:var(--water); stroke-width:4.5 }
 .locator { fill:none; stroke:#092847; stroke-width:2.5; stroke-dasharray:5 3 }
+.streams.naming:not(:has(.feedback)) .selected-river path:first-child { stroke-width:10 }
+.streams.naming .selected-river:has(.track) path:nth-child(2) { stroke:#a51b49; stroke-width:6.5 }
+.streams.naming .selected-river .track { stroke:white; stroke-width:2; stroke-dasharray:5 7; animation:none }
+.streams.naming:not(:has(.feedback)) .locator { stroke:#46152b; stroke-width:3; stroke-dasharray:none }
 .selected-city circle { fill:white; stroke:var(--city); stroke-width:3.5 }
 .selected-city .halo { stroke:none }
 .selected-city circle:last-child { fill:var(--city); stroke:none }
@@ -149,6 +166,11 @@ nav button:focus-visible,#map:focus-visible,.directory button:focus-visible { ou
 .water-name,.place.river { fill:var(--water) }
 .caption path { stroke:var(--city); stroke-width:1.8 }
 .caption.river path { stroke:var(--water) }
+.reference-mark { stroke:white; stroke-width:2; fill:#263549 }
+.reference-name { fill:#263549; font-size:.9375rem; font-weight:600 }
+.caption.reference path { stroke:#263549; stroke-width:1.6; stroke-dasharray:3 2 }
+.context-name { fill:var(--water); font-size:.875rem; font-weight:600 }
+.caption.context-water path { stroke:var(--water); stroke-width:1.5 }
 .callout { fill:white; stroke:white; stroke-width:2 }
 .caption:has(.water-name) .callout { fill:none; stroke:none }
 .caption:has(.water-name) path { stroke-dasharray:3 2 }
@@ -165,10 +187,11 @@ nav button:focus-visible,#map:focus-visible,.directory button:focus-visible { ou
 .leader { stroke:var(--error); stroke-width:2 }
 .key-focus { stroke:var(--ink); stroke-width:3; stroke-dasharray:4 3; fill:none }
 
-.place-pair { flex-wrap:wrap; gap:6px 16px }
-.place-pair h2,.water { display:flex; align-items:center; gap:8px; font-size:1.625rem; font-weight:650; letter-spacing:-.03em }
+.place-pair { flex-wrap:wrap; gap:2px 16px }
+.place-pair h2,.water { display:flex; align-items:center; gap:8px; font-size:1.375rem; font-weight:650; letter-spacing:-.03em }
 .place-pair h2 { min-width:0 }
-.water { color:var(--water); margin:0; line-height:1.2; min-width:0 }
+.water { color:var(--water); line-height:1.2; min-width:0; flex-wrap:wrap; overflow-wrap:anywhere }
+.water button { padding:0; font:inherit; letter-spacing:inherit; text-align:left; max-width:100% }
 .note { font-size:.875rem; flex-basis:100%; margin:0 }
 .symbol { display:inline-flex; flex:none; color:#182533 }
 .symbol.city circle { fill:currentColor; stroke:none }
@@ -178,23 +201,32 @@ nav button:focus-visible,#map:focus-visible,.directory button:focus-visible { ou
 .place-pair .symbol svg { width:24px; height:24px; stroke:currentColor; stroke-width:2; fill:none; stroke-linecap:round }
 .place-pair .symbol.city { color:var(--city); border:3px solid; border-radius:50% }
 .place-pair .city svg { width:16px; height:16px; stroke:none }
-.layers,.nearby { margin-top:20px; border-top:1px solid var(--line); padding-top:10px }
-.layers { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px }
-.layers h3 { display:none; margin:0 0 8px }
-.layers button { gap:5px; padding-inline:0; font-weight:500 }
-.toggle { width:18px; height:18px; display:grid; place-items:center; border:1.5px solid var(--edge); border-radius:5px }
+.layers { border-block:1px solid var(--line); padding-block:8px }
+.layers button { gap:12px; width:100%; font-size:1rem; padding-inline:2px; min-height:52px }
+.toggle { margin-left:auto; width:20px; height:20px; display:grid; place-items:center; border:1.5px solid var(--edge); border-radius:5px }
 .toggle svg { width:15px; height:15px; stroke-width:3; visibility:hidden }
 [aria-pressed=true] .toggle { background:var(--ink); color:white; border-color:var(--ink) }
 [aria-pressed=true] .toggle svg { visibility:visible }
-.nearby b { display:block; font-weight:600 }
-.nearby button { display:inline-flex; padding-inline:0 16px; text-align:left }
+.explore #panel { padding-top:6px }
+.explore #panel > p { margin-top:4px }
+.explore:has(#map[data-zoom="1.00"]) .guidance span:first-child,
+.explore:has(#map:not([data-zoom="1.00"])) .guidance span:last-child { display:none }
+.nearby { display:flex; gap:0 10px; flex-wrap:wrap; align-items:center; margin-top:5px; font-size:.875rem; color:var(--muted) }
+.nearby button { color:var(--ink); font-size:.9375rem; padding-inline:2px; gap:4px; text-align:left; max-width:100% }
+.nearby button::after,.water button::after { content:''; width:6px; height:6px; border:solid currentColor; border-width:1.5px 1.5px 0 0; transform:rotate(45deg); margin-right:3px; flex:none }
+.recenter,.explore:has(#map[data-away]) .nearby { display:none }
+.explore:has(#map[data-away]) .recenter { display:flex; padding-inline:0; color:var(--water) }
 
 .segments { display:flex; flex-wrap:wrap; gap:4px; padding:4px; border-radius:11px; background:var(--soft) }
 .segments button { padding-inline:5px; flex:1 0 auto; max-width:100%; color:var(--muted) }
 .segments button[aria-pressed=true] { background:white; color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--edge); font-weight:650 }
+.modes .segments { display:grid; grid-template-columns:minmax(0,1fr); background:none; padding:0; gap:0 }
+.modes .segments button { justify-content:start; gap:12px; text-align:left; font-size:1rem; min-height:50px; box-shadow:none; padding:8px 0 }
+.modes button::before { content:''; width:18px; height:18px; flex:none; box-sizing:border-box; border:1.5px solid var(--edge); border-radius:50% }
+.modes button[aria-pressed=true]::before { border:6px solid var(--ink) }
 .primary { background:var(--ink); color:white; font-size:1rem; padding-inline:16px }
 .link { color:var(--muted); display:inline-flex; font-size:.875rem; padding-inline:6px; font-weight:500 }
-#start,#retry.primary,#resume { width:100%; min-height:50px; margin:28px 0 8px }
+#start,#new,#resume { width:100%; min-height:50px; margin:24px 0 8px }
 .setup #atlas { display:none }
 .setup #intro { padding:32px 0 0 }
 .setup #panel { padding-top:0 }
@@ -223,12 +255,17 @@ progress::-webkit-progress-value { background:var(--ink) }
 .feedback.no strong { color:var(--ink); flex-wrap:wrap }
 .feedback.no strong span { display:flex; align-items:center; gap:4px; color:var(--error) }
 .feedback .given { color:var(--error) }
-.feedback .water { margin-top:10px; font-size:1rem; font-weight:500; letter-spacing:normal; color:var(--muted) }
+.feedback .clue { color:var(--ink); text-wrap:pretty }
 .feedback .note { margin-top:4px }
 .results #intro h2 { margin-top:10px }
-.results #panel .row { margin-bottom:12px; flex-wrap:wrap }
-.results #panel .row ~ #retry { display:flex; width:100%; margin-top:16px; background:var(--soft); color:var(--ink); font-size:1rem }
-.result-links { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-top:8px }
+.results #panel .row { margin-bottom:10px; flex-wrap:wrap; font-size:.875rem; color:var(--muted) }
+.results #panel .row button { padding-inline:0; color:var(--ink) }
+.results #panel { padding-top:8px }
+.results #intro h1 { font-size:2rem; font-variant-numeric:tabular-nums }
+.results #intro p { margin-top:4px }
+.breakdown { display:flex; align-items:center; flex-wrap:wrap; gap:4px 20px; font-size:.9375rem }
+.breakdown b { color:var(--ink); font-variant-numeric:tabular-nums }
+.result-links { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between }
 .result-links button { padding-inline:0 }
 .result-links #message { flex-basis:100%; min-width:0 }
 #previous svg { transform:rotate(180deg) }
@@ -273,21 +310,41 @@ button:enabled:active,.segments button:active { background:#d9dfe5; color:var(--
   .brand { font-size:1.125rem; gap:3px }
   .brand img { width:26px; height:26px }
   nav { gap:2px }
-  .segments button,.layers button { font-size:.875rem }
+  .segments button { font-size:.875rem }
   .play h1 { font-size:1.25rem }
   .tools { padding-block:7px }
   #next { padding-inline:10px; gap:6px }
+}
+@media (max-width:389px) {
+  #index svg { display:none }
+  .explore .tools { gap:4px }
+  #index,#layers { padding-inline:0 3px }
 }
 @media (max-width:359px) {
   .brand img { display:none }
   header,nav { gap:0 }
   nav button { padding-inline:4px }
-  .layers button { gap:3px }
+  #index svg,#layers svg { display:none }
+  .explore .tools { gap:3px }
+  .explore #fit { padding-inline:2px }
   .segments button { padding-inline:3px }
   #next { font-size:.9375rem; padding-inline:6px; gap:3px }
   .play #step:empty + .zoom #fit { padding-inline:4px }
 }
 @media (orientation:portrait) and (max-width:759px) {
+  .explore #map { height:clamp(82vw,100dvh - 242px,177vw) }
+  .explore #panel { container-type:inline-size }
+  /* Reflow as soon as text grows, without waiting for the SVG resize. */
+  @container (min-width:18rem) {
+    .place-pair { gap:0 10px }
+    .place-pair:has(.note) .water { flex:1 1 0 }
+    .nearby { flex-wrap:nowrap; gap:6px; margin-top:0 }
+    .nearby button { min-width:min-content; overflow-wrap:normal; text-wrap:balance }
+  }
+  .explore .place-pair h2,.explore .water { font-size:1.1875rem; gap:6px }
+  .water button { gap:4px }
+  .nearby span { flex:none }
+  .nearby button { padding-block:3px; line-height:1.15 }
   /* Reserve the same answer budget through feedback. Long relief names
      and the four choices take precedence over enlarging the sheet. */
   .play:not(.exam) #map { height:clamp(54vw,100dvh - var(--reserve),99vw) }
@@ -295,6 +352,17 @@ button:enabled:active,.segments button:active { background:#d9dfe5; color:var(--
   .play.naming { --reserve:452px }
   .play.compact { --reserve:410px }
   .play.compact.naming { --reserve:464px }
+  .play.search #map { height:clamp(54vw,100dvh - var(--reserve),150vw) }
+  .play.search { --reserve:338px }
+  .play.search.compact { --reserve:354px }
+  .play.search #intro { padding-block:5px 8px }
+  .search progress { margin:4px 0 6px }
+  .search #panel { padding-top:6px }
+  .search .feedback { display:flex; flex-wrap:wrap; gap:3px 10px; align-items:baseline }
+  .search .feedback h2 { font-size:1.1875rem; margin:0 }
+  .search.compact .feedback h2 { font-size:1.125rem }
+  .search .feedback p { flex-basis:100%; line-height:1.25; margin:0 }
+  .search .feedback .clue { text-wrap:initial }
 }
 @media (max-width:649px) and (max-height:700px) {
   header { min-height:46px }
@@ -304,20 +372,24 @@ button:enabled:active,.segments button:active { background:#d9dfe5; color:var(--
   .tools { padding-block:4px }
   #panel { padding-top:9px }
   .feedback strong,.feedback p { line-height:1.2 }
-  .feedback .water,.feedback p:not(.water) { margin-top:4px }
+  .feedback p { margin-top:4px }
   .feedback .note { font-size:.875rem }
   .choices button { min-height:44px; line-height:1.15; gap:4px; padding:2px 0 }
   .choices svg { width:16px }
   .play #panel:has(.choices) { padding-top:0 }
   .compact .feedback h2,.exam .feedback h2 { font-size:1.25rem }
-  .play { --reserve:268px }
+  .play,.play.search { --reserve:288px }
   .play.naming { --reserve:340px }
-  .play.compact { --reserve:362px }
+  .play.compact,.play.search.compact { --reserve:362px }
   .play.compact.naming { --reserve:384px }
   .play.exam #sheet { width:clamp(92%,(100dvh - 352px)*1160/830,100%); margin-inline:auto }
   .play .tools { padding-block:2px }
   .results #intro { padding-block:8px }
   .results #panel .row { margin-bottom:8px }
+  .setup #intro { padding-top:12px }
+  .setup h3 { margin:12px 0 4px }
+  .modes .segments button { min-height:44px }
+  #start,#new { margin:12px 0 4px }
 }
 @media (max-width:440px) and (max-height:600px) {
   .play #intro { padding-block:4px 5px }
@@ -329,17 +401,17 @@ button:enabled:active,.segments button:active { background:#d9dfe5; color:var(--
   .play .feedback:has(.note) h2 { font-size:1.125rem; margin-top:0 }
   .play .feedback:has(.note) p { margin-top:2px }
 }
-@media (min-height:660px) and (max-width:440px), (min-width:930px) {
-  .layers { display:grid; grid-template-columns:1fr; gap:0; padding-top:16px }
-  .layers h3 { display:block }
-  .layers button { gap:12px; font-size:1rem; padding-inline:2px; min-height:44px }
-  .toggle { margin-left:auto; width:20px; height:20px }
-}
 @media (min-height:740px) and (max-width:440px) {
-  #panel { padding-top:24px }
-  .layers { margin-top:28px; padding-top:24px }
-  .layers button { min-height:52px }
+  .play.naming #panel { padding-top:24px }
 }
+@media (max-width:359px) {
+  .search #step:empty + .zoom #fit { flex-direction:column; gap:0; padding-block:0 }
+  .explore .place-pair h2,.explore .water { font-size:1.125rem }
+  .nearby { gap:3px }
+  .nearby button { font-size:.875rem; padding-inline:3px }
+  .nearby button::after { display:none }
+}
+.search:has(.large-text) #step:empty + .zoom #fit #overview { display:none }
 @media (min-width:930px), (orientation:landscape) and (max-height:520px) and (min-width:560px) {
   body { max-width:1480px; padding-inline:clamp(16px,3vw,48px) }
   header { padding:0; min-height:72px; gap:24px }
@@ -360,8 +432,8 @@ button:enabled:active,.segments button:active { background:#d9dfe5; color:var(--
   .explore #panel { padding-top:12px }
   .place-pair h2,.place-pair .water { font-size:1.875rem }
   .explore #panel > p { margin-top:16px }
-  .layers { margin-top:28px; padding-top:24px }
-  .layers button { min-height:52px }
+  .nearby { margin-top:24px; gap:8px 16px }
+  .nearby span { flex-basis:100% }
   .tools { margin:0; border:none }
   .zoom button { width:48px; min-height:48px }
   .setup #atlas { display:block }
@@ -387,10 +459,22 @@ button:enabled:active,.segments button:active { background:#d9dfe5; color:var(--
   .play #step,.play #hint { margin-bottom:6px }
   .play .feedback h2 { font-size:1.125rem }
   .play .feedback .given { margin-top:4px }
-  .play .zoom { margin-top:4px }
+  /* The answer column can exceed the height of the map. Place zoom just
+     below the sheet rather than below the tallest column of the grid. */
+  .play .zoom { grid-area:1/1/4/2; align-self:start; margin-top:calc(100dvh - 116px) }
   .play #sheet,.play.exam #sheet { width:clamp(70%,(100dvh - 120px)*1160/830,100%); justify-self:center }
+  .play #map { height:calc(100dvh - 120px) }
   .play:not(.exam) #step:empty + .zoom :is(#west,#east) { display:none }
   .play .zoom button { min-height:44px }
+  .explore #map { height:min(100dvh - 124px,32vw) }
+  .explore .tools { gap:3px }
+  .explore .zoom button { width:44px }
+  .explore #index,.explore #layers { padding-inline:1px }
+  .explore #fit { padding-inline:2px }
+  #index svg,#layers svg { display:none }
   .choices button,.layers button { min-height:44px }
   .tools { padding-block:4px }
+}
+@media (orientation:landscape) and (max-height:520px) and (min-width:560px) and (max-width:640px) {
+  .explore #fit span { display:none }
 }

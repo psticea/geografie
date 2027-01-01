@@ -3,6 +3,78 @@ import assert from 'node:assert/strict';
 import { features, quizFeatures } from '../public/atlas.js';
 import { makeRound, answer, advance, mistakes, parseRound, roundUrl, types } from '../public/quiz.js';
 import { nearest, positionNumbers } from '../public/map.js';
+import { clue, referenceCity, referenceRivers } from '../public/clues.js';
+
+test('all quiz targets have a geographic cue, including neighbouring places', () => {
+  const cues = new Map(quizFeatures.map(f=>[`${f.type}:${f.name}`,clue(f)]));
+  for (const [name,cue] of cues) {
+    assert.ok(cue && !cue.includes('undefined'),name);
+    assert.notEqual(cue,name.split(':')[1]);
+  }
+  assert.match(cues.get('city:Deva'),/Mureș.*nord de Hunedoara/);
+  assert.match(cues.get('river:Brațul Sulina'),/între Chilia și Sfântu Gheorghe/);
+  assert.match(cues.get('area:Grupa Parâng'),/Jiului și Oltului/);
+});
+
+test('Danube clues preserve the atlas name but use natural Romanian; comparisons name the right town', () => {
+  const river = quizFeatures.find(f=>f.name==='Dunărea');
+  const towns = quizFeatures.filter(f=>f.rivers?.includes(river));
+  assert.equal(towns.length,11);
+  for (const town of towns) assert.match(clue(town),/^Pe Dunăre[, ]/);
+  const satuMare = quizFeatures.find(f=>f.name==='Satu Mare');
+  const carei = referenceCity(satuMare);
+  assert.ok(satuMare.x>carei.x && satuMare.y<carei.y);
+  assert.match(clue(satuMare),/nord-est de Carei/);
+  for (const name of ['Brațul Sulina','Călmățui']) {
+    // The clue refers to waterways, not their namesake towns.
+    assert.equal(referenceCity(quizFeatures.find(f=>f.name===name)),undefined);
+  }
+});
+
+test('clue comparisons distinguish namesakes and the rivers bounding relief', () => {
+  const find = (type,name)=>quizFeatures.find(f=>f.type===type && f.name===name);
+  for (const [water,town] of [['Timiș','Lugoj'],['Bega','Timișoara']]) {
+    const river = find('river',water), city = referenceCity(river);
+    assert.equal(city.name,town);
+    assert.ok(city.rivers.includes(river));
+  }
+  for (const [area,expected] of [
+    ['Subcarpații Moldovei',['Siret','Moldova','Trotuș']],
+    ['Grupa Parâng',['Jiu','Olt']],
+    ['Câmpia Transilvaniei',['Someș','Mureș']]
+  ]) {
+    assert.deepEqual(referenceRivers(find('area',area)).map(r=>r.name),expected);
+  }
+  for (const f of quizFeatures) {
+    const city = referenceCity(f);
+    if (city) assert.ok(clue(f).split(', nu ')[0].includes(city.name),f.name);
+    for (const river of referenceRivers(f)) assert.ok(quizFeatures.includes(river),f.name);
+  }
+});
+
+test('mixed and filtered short quizzes vary by seed, not by mistakes or score', () => {
+  for (const count of [5,10]) for (const topic of ['all', ...types]) {
+    const orders = new Set();
+    for (let seed=0;seed<32;seed++) {
+      const config = {seed,count,topic,mode:'both'};
+      const link = new URL(roundUrl('https://example.org/',config));
+      let right = makeRound(features,config), wrong = makeRound(features,parseRound(link.search));
+      const ids = right.questions.map(q=>q.target.id);
+      orders.add(ids.join());
+      assert.equal(new Set(ids).size,count);
+      assert.deepEqual(new Set(right.questions.map(q=>q.target.type)),new Set(topic==='all'?types:[topic]));
+      for (let i=0;i<count;i++) {
+        const q = right.questions[i];
+        assert.deepEqual(q,wrong.questions[i]);
+        right = advance(answer(right,q.target));
+        wrong = advance(answer(wrong,q.choices.find(f=>f!==q.target)));
+      }
+      assert.equal(mistakes(right).length,0);
+      assert.equal(mistakes(wrong).length,count);
+    }
+    assert.equal(orders.size,32);
+  }
+});
 
 test('replay carries only the questions, not the answers or previous query', () => {
   const config = { count: 20, topic: 'all', mode: 'both', seed: 0 };

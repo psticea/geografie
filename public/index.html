@@ -31,12 +31,15 @@
         <button id="index" aria-haspopup="dialog">
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5H4M3 12H4M3 19H4M9 5H21M9 12H21M9 19H21"/></svg>Index
         </button>
+        <button id="layers" aria-haspopup="dialog">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7L12 2L22 7L12 12Z M2 12L12 17L22 12 M2 17L12 22L22 17"/></svg>Straturi
+        </button>
         <span id="hint" role="status"></span>
         <div id="step"></div>
         <div class="zoom" role="group" aria-label="Scara hărții">
           <button id="west" aria-label="Spre vest"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5L8 12L15 19"/></svg></button>
           <button id="out" aria-label="Micșorează"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12H19"/></svg></button>
-          <button id="fit" aria-label="Harta întreagă"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16"/></svg><span>Harta întreagă</span></button>
+          <button id="fit" aria-label="Harta întreagă"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16"/></svg><svg id="overview" width="48" height="36" viewBox="-45 -40 1220 890" aria-hidden="true"><path/><rect/></svg><span>Harta întreagă</span></button>
           <button id="in" aria-label="Mărește"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12H19M12 5V19"/></svg></button>
           <button id="east" aria-label="Spre est"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5L16 12L9 19"/></svg></button>
         </div>

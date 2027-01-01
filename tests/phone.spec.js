@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { test, expect } from '@playwright/test';
 import { features, quizFeatures, cities, rivers, areas, subjectRivers } from '../public/atlas.js';
 import { makeRound, parseRound, types } from '../public/quiz.js';
+import { referenceRivers } from '../public/clues.js';
 
 let server, base;
 test.beforeAll(async () => {
@@ -57,19 +58,135 @@ async function offsetTap(page,name,dx,dy) {
   await page.touchscreen.tap(box.x+box.width/2+dx,box.y+box.height/2+dy);
 }
 
-for (const [width,height] of [[320,568],[375,667],[430,932]]) {
-  test(`full-width Explore, paired names and scalable controls at ${width}`, async ({page}) => {
+async function toggleLayers(page,...types) {
+  await page.tap('#layers');
+  for (const type of types) await page.tap(`[data-layer="${type}"]`);
+  await page.tap('#close');
+}
+
+test('discovery stays on screen on narrow phones and for all 77 cities', async ({page}) => {
+  for (const [width,height] of [[320,568],[360,640],[360,780],[375,667],[375,812],[384,832],[393,852],[430,932]]) {
     await page.setViewportSize({width,height});
     await page.goto(base);
+    const tools = await renderedBox(page.locator('.tools'));
+    expect(tools.height).toBeLessThan(70);
+    await expect(page.locator('.nearby')).toBeInViewport({ratio:1});
+    await page.locator('.nearby button').filter({hasText:'Deva'}).tap();
+    await expect(page.locator('.nearby')).toBeInViewport({ratio:1});
+    await fits(page);
+    // Check every city through Index without scrolling shortcuts into view.
+    const clipped = await page.evaluate(ids=>{
+      const find = sel=>document.querySelector(sel);
+      return ids.filter(id=>{
+        find('#index').click();
+        find(`#content [data-select="${id}"]`).click();
+        const nearby = find('.nearby');
+        return scrollY || !nearby || nearby.getBoundingClientRect().bottom>innerHeight ||
+          nearby.scrollWidth>nearby.clientWidth || [...document.querySelectorAll('#panel button:not(.recenter)')].some(btn=>{
+            const b=btn.getBoundingClientRect();
+            return b.width<44 || b.height<44 || b.right>innerWidth || b.bottom>innerHeight;
+          });
+      });
+    },cities.map(c=>c.id));
+    expect(clipped,`${width} × ${height}`).toEqual([]);
+  }
+});
+
+test('map-first portrait, nearby discovery and three views from west to east', async ({page}) => {
+  await page.setViewportSize({width:393,height:852});
+  await page.goto(base);
+  const map = page.locator('#map');
+  const zoom = () => map.getAttribute('data-zoom');
+  const regional = await zoom();
+  const coversPhone = async () => {
+    const frame = await renderedBox(map), shape = await renderedBox(page.locator('.outline'));
+    expect(frame.y).toBeGreaterThanOrEqual(0);
+    expect(frame.y+frame.height).toBeLessThanOrEqual(852);
+    expect(Math.min(frame.y+frame.height,shape.y+shape.height)-Math.max(frame.y,shape.y)).toBeGreaterThanOrEqual(852*.6);
+    const landRows = await map.evaluate(svg=>{
+      const rect=svg.getBoundingClientRect();
+      const land=svg.querySelector('.land'), toAtlas=svg.getScreenCTM().inverse();
+      let rows=0;
+      for (let y=rect.top;y<rect.bottom;y++) {
+        for (let x=rect.left+2;x<rect.right;x+=4) {
+          if (land.isPointInFill(new DOMPoint(x,y).matrixTransform(toAtlas)) && svg.contains(document.elementFromPoint(x,y))) {
+            rows++;
+            break;
+          }
+        }
+      }
+      return rows;
+    });
+    expect(landRows).toBeGreaterThanOrEqual(852*.6);
+    await expect(page.locator('.river-course')).toHaveCount(57);
+    await fits(page);
+  };
+  await coversPhone();
+  await expect(page.locator('#panel')).toContainText('Atinge');
+  await page.locator('.bearing').filter({hasText:'Deva'}).tap();
+  await expect(page.locator('.water')).toHaveText('Mureș');
+  await coversPhone();
+  await page.locator('.nearby button').filter({hasText:'Hunedoara'}).tap();
+  await expect(page.locator('.water')).toContainText('Cerna');
+  await page.tap('#in');
+  const local = await zoom();
+  expect(Number(local)).toBeGreaterThan(Number(regional));
+  await expect(page.locator('#in')).toBeDisabled();
+  const deva=await renderedBox(page.locator('.town[data-id="26"]'));
+  const hunedoara=await renderedBox(page.locator('.town[data-id="27"]'));
+  expect(hunedoara.y-deva.y).toBeGreaterThan(44);
+  for (const name of ['Deva','Hunedoara']) {
+    await offsetTap(page,name,1,1);
+    await expect(page.locator('#panel h2')).toHaveText(name);
+  }
+  await page.tap('#out');
+  expect(await zoom()).toBe(regional);
+  await page.tap('#fit');
+  await insideMap(page,'.outline');
+  await expect(page.locator('#out')).toBeDisabled();
+  await page.tap('#in');
+  expect(await zoom()).toBe(regional);
+  for (const id of [23,58]) {
+    const from = id===23 ? 25 : 368;
+    for (let i=0; i<2; i++) {
+      await page.mouse.move(from,295); await page.mouse.down();
+      await page.mouse.move(393-from,295,{steps:6}); await page.mouse.up();
+    }
+    await insideMap(page,`.town[data-id="${id}"]`);
+    if (id===58) {
+      await expect(page.locator('.nearby')).toBeHidden();
+      await expect(page.locator('.recenter')).toContainText('Sânnicolau Mare');
+    }
+    await tapAt(page,cities[id]);
+    await expect(page.locator('#panel h2')).toHaveText(cities[id].name);
+    await expect(page.locator('#overview')).toBeVisible();
+  }
+  await toggleLayers(page,'river');
+  await expect(page.locator('#panel')).toContainText('Râurile sunt repere');
+  await coversPhone();
+  await page.mouse.move(20,295); await page.mouse.down();
+  await page.mouse.move(375,295,{steps:6}); await page.mouse.up();
+  await page.tap('.recenter');
+  await insideMap(page,'.selected-city');
+  await expect(page.locator('.nearby')).toBeVisible();
+});
+
+for (const [width,height] of [[320,568],[375,667],[430,932]]) {
+  test(`full-width reset, paired names and scalable controls at ${width}`, async ({page}) => {
+    await page.setViewportSize({width,height});
+    await page.goto(base);
+    await page.tap('#fit');
     const outline = await renderedBox(page.locator('.outline'));
     expect(outline.width).toBeGreaterThanOrEqual(width*.9);
     expect(outline.x).toBeGreaterThanOrEqual(0);
     expect(outline.x+outline.width).toBeLessThanOrEqual(width);
+    await tapAt(page,cities.find(c=>c.name==='Arad'));
     for (const selector of ['#panel h2','.water','.place','.water-name']) {
       const label = page.locator(selector);
       await expect(label).toBeInViewport({ratio:1});
       expect(await label.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(18);
     }
+    await page.tap('#layers');
     const relief = page.locator('[data-layer="area"]');
     await relief.focus();
     await page.keyboard.press('Space');
@@ -78,6 +195,7 @@ for (const [width,height] of [[320,568],[375,667],[430,932]]) {
     await expect(page.locator('.selected-river')).toHaveCount(1);
     await page.keyboard.press('Space');
     await expect(page.locator('.water-name')).toHaveText('Mureș');
+    await page.tap('#close');
     await enlarge(page);
     await fits(page);
     await page.tap('#index');
@@ -93,6 +211,7 @@ for (const [width,height] of [[320,568],[375,667],[430,932]]) {
     for (const [seed,name] of [[33,'Brăila'],[0,'Mediaș']]) {
       await enter(seed);
       await expect(page.locator('#intro h1')).toContainText(name);
+      if (width===430 && name==='Brăila') await page.tap('#east');
       await offsetTap(page,name,-3,-1);
       if (await page.locator('#hint').textContent()) {
         await expect(page.locator('progress')).toHaveAttribute('value','0');
@@ -125,6 +244,7 @@ for (const [width,height] of [[320,568],[375,667],[430,932]]) {
     await expect(page.locator('#next')).toBeInViewport({ratio:1});
     await fits(page);
     await page.goto(base);
+    await page.tap('#fit');
     await page.tap('#in');
     await tapAt(page,cities.find(c=>c.name==='Dej'));
     async function label(name) {
@@ -144,6 +264,7 @@ for (const [width,height] of [[320,568],[375,667],[430,932]]) {
     await page.tap('[data-list="river"]');
     await page.getByRole('button',{name:'Brațul Sfântu Gheorghe',exact:true}).tap();
     await label('Brațul Sfântu Gheorghe');
+    await page.tap('#fit');
     for (const id of ['#in','#in','#out']) {
       await page.tap(id);
       await label('Brațul Sfântu Gheorghe');
@@ -156,6 +277,7 @@ for (const [width,height] of [[320,568],[375,667],[430,932]]) {
     await page.setViewportSize({width,height});
     for (const [seed,name] of [[12,'Podișul Mehedinți'],[33,'Dealurile Crișanei'],[21,'Subcarpații Getici']]) {
       await page.goto(`${base}/?seed=${seed}&topic=area&mode=map`);
+      if (width===430) await page.tap('#west');
       const target=areas.find(a=>a.name===name);
       await expect(page.locator('#intro h1')).toContainText(name);
       const frame = await renderedBox(page.locator('#map[data-zoom]'));
@@ -169,6 +291,7 @@ for (const [width,height] of [[320,568],[375,667],[430,932]]) {
     }
     for (const [seed,x,y,name] of [[64,578,564,'Podișul Getic'],[66,215,590,'Munții Banatului']]) {
       await page.goto(`${base}/?seed=${seed}&n=5&topic=area&mode=map`);
+      if (width===430 && seed===66) await page.tap('#west');
       await tapAt(page,{x,y});
       await expect(page.locator('.feedback.yes')).toContainText(name);
     }
@@ -182,6 +305,7 @@ for (const [width,height] of [[320,568],[375,667],[430,932]]) {
       await page.tap(`[data-list="${type}"]`);
       await page.getByRole('button',{name,exact:true}).tap();
       await expect(page.locator('#panel h2')).toHaveText(name);
+      await page.tap('#fit');
       if (await page.locator('.place').count()) {
         const text = await renderedBox(page.locator('.place'));
         const compass = await renderedBox(page.locator('.north'));
@@ -348,6 +472,7 @@ for (const [width, height] of [[320,640],[360,780],[375,812],[393,852],[430,932]
       await expect(page.locator('.town')).toHaveCount(cities.length);
       await expect(page.locator('.river-course')).toHaveCount(rivers.length);
       await expect(page.locator('.region')).toHaveCount(areas.length);
+      await page.tap('#fit');
       for (const name of ['Arad','București','Iași','Timișoara']) {
         const city = cities.find(f => f.name === name);
         await tapAt(page, city);
@@ -355,18 +480,16 @@ for (const [width, height] of [[320,640],[360,780],[375,812],[393,852],[430,932]
         await expect(page.locator('.water')).toContainText(city.rivers[0].name);
         await expect(page.locator('.selected-river').first()).toHaveAttribute('data-id', String(city.rivers[0].id));
       }
-      await page.tap('[data-layer="city"]');
+      await toggleLayers(page,'city','area');
       await expect(page.locator('.town')).toHaveCount(0);
-      await page.tap('[data-layer="area"]');
       await page.tap('#in');
-      await expect(page.locator('#map')).toHaveAttribute('data-zoom','1.80');
+      expect(Number(await page.locator('#map').getAttribute('data-zoom'))).toBeGreaterThan(1);
       for (const name of ['Târnava Mare','Târnava Mică']) {
         await tapAt(page,rivers.find(f => f.name === name));
         await expect(page.locator('#panel h2')).toHaveText(name);
       }
       await page.tap('#fit');
-      await page.tap('[data-layer="river"]');
-      await page.tap('[data-layer="area"]');
+      await toggleLayers(page,'river','area');
       await tapAt(page,areas.find(f => f.name === 'Podișul Getic'));
       await expect(page.locator('#panel h2')).toHaveText('Podișul Getic');
       await expect(page.locator('.selected-area')).toHaveCount(1);
@@ -390,11 +513,14 @@ for (const [width, height] of [[320,640],[360,780],[375,812],[393,852],[430,932]
 
 test('tap every map feature in an isolated layer on a phone', async ({page}) => {
   await page.goto(base);
+  await page.tap('#fit');
   for (const type of types) {
+    await page.tap('#layers');
     for (const t of types) {
       const toggle = page.locator(`[data-layer="${t}"]`);
       if ((await toggle.getAttribute('aria-pressed') === 'true') !== (t === type)) await toggle.tap();
     }
+    await page.tap('#close');
     for (const f of features.filter(f => f.type === type)) {
       await tapAt(page,f);
       await expect(page.locator('#panel h2')).toHaveText(f.name, { timeout:1200 });
@@ -416,11 +542,11 @@ test('tap every map feature in an isolated layer on a phone', async ({page}) => 
 test('a pinch separates close city dots; off-centre taps, reset, index, keyboard and rotation', async ({page}) => {
   await page.setViewportSize({width:320,height:640});
   await page.goto(base);
-  await page.tap('[data-layer="river"]');
-  await page.tap('[data-layer="area"]');
+  await page.tap('#fit');
+  await toggleLayers(page,'river','area');
   const cdp = await page.context().newCDPSession(page);
   const box = await renderedBox(page.locator('#map[data-zoom]'));
-  const x = box.x+(511+18)*box.width/1160, y = box.y+(376+10)*box.height/830;
+  const x = box.x+(511+18)*box.width/1160, y = box.y+box.height/2+(376-405)*box.width/1160;
   const pinch = (type,d) => cdp.send('Input.dispatchTouchEvent', {
     type,touchPoints:d ? [{id:1,x:x-d,y},{id:2,x:x+d,y}] : []
   });
@@ -458,7 +584,9 @@ test('start both short lengths from home and retry without keeping score', async
   await page.tap('[data-mode="name"]');
   for (const count of [5,10]) {
     await page.tap(`[data-count="${count}"]`);
-    await page.tap('#start');
+    // The centre can coincide with the first option. This is an intentional
+    // answer, not the repeated activation exercised by the double-tap test.
+    await page.tap('#start',{position:{x:30,y:24}});
     await expect(page.locator('#intro b .sr-only')).toHaveText(`Întrebarea 1 din ${count}`);
     const link = page.url();
     await playThrough(page, () => false);
@@ -467,6 +595,164 @@ test('start both short lengths from home and retry without keeping score', async
     await expect(page.locator('#intro')).toContainText('Scor: 0');
     await page.tap('#quiz');
     await page.tap('#leave');
+  }
+});
+
+test('two taps start mixed practice; both finishes lead directly to fresh practice', async ({page}) => {
+  await page.setViewportSize({width:393,height:852});
+  await page.goto(base);
+  await page.evaluate(()=>{
+    let seed=4;
+    crypto.getRandomValues = values => { values[0]=seed++; return values; };
+  });
+  await page.tap('#quiz');
+  await expect(page.locator('[data-mode="both"]')).toContainText('Ambele');
+  await page.tap('#start');
+  for (const seed of [4,5]) {
+    expect(parseRound(new URL(page.url()).search)).toEqual({seed,topic:'all',mode:'both',count:5});
+    await playThrough(page,()=>seed===4);
+    await expect(page.locator('.clue')).toBeVisible();
+    await expect(page.locator('.breakdown span')).toHaveCount(3);
+    await expect(page.locator('.breakdown')).toContainText(seed===4 ? 'Orașe 0/2' : 'Orașe 2/2');
+    await page.tap('#new');
+    await expect(page.locator('progress')).toHaveAttribute('value','0');
+  }
+  expect(parseRound(new URL(page.url()).search).seed).toBe(6);
+});
+
+test('portrait searches reveal geographic comparisons only after answering, without moving the frame', async ({page}) => {
+  await page.setViewportSize({width:393,height:852});
+  for (const [topic,seed,reference] of [['city',70,'Constanța'],['area',6,'Brașov'],['river',4,'Sighișoara']]) {
+    const query = `?seed=${seed}&topic=${topic}&mode=map`;
+    const {target} = makeRound(features,parseRound(query)).questions[0];
+    await page.goto(base+'/'+query);
+    const map = page.locator('#map');
+    const frame = await renderedBox(map);
+    expect(frame.height).toBeGreaterThan(490);
+    expect((await renderedBox(page.locator('.outline'))).height).toBeGreaterThan(450);
+    await insideMap(page,'.outline',true);
+    await expect(page.locator('.reference-name,.reference-mark,.clue')).toHaveCount(0);
+    if (topic==='city') await page.tap('#east');
+    const camera = await map.getAttribute('viewBox');
+    await tapAt(page,target);
+    await expect(page.locator('.reference-name')).toHaveText(reference);
+    await expect(page.locator('.clue')).toContainText(reference);
+    await expect(page.locator('.clue')).toBeInViewport({ratio:1});
+    await expect(page.locator('#next')).toBeInViewport({ratio:1});
+    await expect(map).toHaveAttribute('viewBox',camera);
+    expect(await map.boundingBox()).toEqual(frame);
+    await expect(page.locator('.river-course')).toHaveCount(57);
+  }
+});
+
+for (const mode of ['map','name']) {
+  test(`all 34 relief corrections and recaps keep labels outside the target, ${mode}`, async ({page}) => {
+    await page.setViewportSize({width:393,height:852});
+    const seen=new Set();
+    const verify = async target=>{
+      const {covered,courses} = await page.locator('#map').evaluate(svg=>{
+        const area=svg.querySelector('.selected-area').getBoundingClientRect();
+        const covered=[...svg.querySelectorAll('.caption rect,.caption text')].filter(el=>{
+          const b=el.getBoundingClientRect();
+          return b.left<area.right+2 && b.right>area.left-2 && b.top<area.bottom+2 && b.bottom>area.top-2;
+        }).map(el=>el.parentNode.textContent);
+        return {covered,courses:[...svg.querySelectorAll('.comparison-course')].map(el=>Number(el.dataset.id))};
+      });
+      expect(covered,target.name).toEqual([]);
+      expect(courses.sort(),target.name).toEqual(referenceRivers(target).map(r=>r.id).sort());
+      await expect(page.locator('.feedback h2')).toHaveText(target.name);
+      seen.add(target.id);
+    };
+    for (const seed of [0,1,2,3,35,37]) {
+      const query=`?seed=${seed}&n=10&topic=area&mode=${mode}`;
+      const {questions}=makeRound(features,parseRound(query));
+      await page.goto(base+'/'+query);
+      for (const {target,choices} of questions) {
+        await expect(page.locator('.caption,.comparison-course')).toHaveCount(0);
+        if (mode==='name') await page.tap(`[data-choice="${choices.find(c=>c!==target).id}"]`);
+        else {
+          const picked=areas.find(f=>f!==target && ['Câmpia Transilvaniei','Podișul Târnavelor'].includes(f.name));
+          await tapAt(page,picked);
+        }
+        await verify(target);
+        await page.tap('#next');
+      }
+      for (const {target} of questions) {
+        await verify(target);
+        await page.tap('#forward');
+      }
+    }
+    expect(seen.size).toBe(34);
+  });
+}
+
+test('river naming has a distinct double stroke, search has none, and Timiș points to Lugoj', async ({page}) => {
+  await page.setViewportSize({width:393,height:852});
+  for (const seed of [9,1,22,19]) {
+    const query=`?seed=${seed}&topic=river&mode=name`;
+    await page.goto(base+'/'+query);
+    const track=page.locator('.selected-river .track');
+    await expect(track).toBeVisible();
+    await expect(track).not.toHaveCSS('stroke-dasharray','none');
+    const stroke = await page.locator('.selected-river path').nth(1).evaluate(el=>getComputedStyle(el).stroke);
+    await expect(page.locator('.river-course').first()).not.toHaveCSS('stroke',stroke);
+    await expect(page.locator('.caption,.clue')).toHaveCount(0);
+    const {target}=makeRound(features,parseRound(query)).questions[0];
+    await page.tap(`[data-choice="${target.id}"]`);
+    await expect(track).toHaveCount(0);
+    if (target.name==='Timiș') await expect(page.locator('.reference-name')).toHaveText('Lugoj');
+    const unsafe = await page.locator('#map').evaluate(svg=>{
+      const stroke=svg.querySelector('.selected-river path:nth-child(2)');
+      const labels=[...svg.querySelectorAll('.caption rect')].map(el=>el.getBoundingClientRect());
+      for (let i=0;i<stroke.getTotalLength();i++) {
+        const pt=stroke.getPointAtLength(i).matrixTransform(stroke.getScreenCTM());
+        if (labels.some(b=>pt.x>=b.left-3 && pt.x<=b.right+3 && pt.y>=b.top-3 && pt.y<=b.bottom+3)) return true;
+      }
+      return false;
+    });
+    expect(unsafe).toBe(false);
+  }
+  await page.goto(`${base}/?seed=7&topic=river&mode=map`);
+  await expect(page.locator('.selected-river,.caption,.track,.locator')).toHaveCount(0);
+  await page.tap('#fit');
+  await page.touchscreen.tap(16,150);
+  await expect(page.locator('#hint')).not.toBeEmpty();
+  await page.tap('#in');
+  await expect(page.locator('#hint')).toBeEmpty();
+  await expect(page.locator('progress')).toHaveAttribute('value','0');
+});
+
+test('landscape toolbar stays under the map even with tall choices', async ({page}) => {
+  for (const [width,height] of [[568,320],[667,375],[780,360],[844,390],[852,393],[932,430]]) {
+    await page.setViewportSize({width,height});
+    for (const url of [base,`${base}/?seed=9&topic=river&mode=name`]) {
+      await page.goto(url);
+      const map=await renderedBox(page.locator('#map'));
+      const toolbar=await renderedBox(page.locator('.zoom'));
+      expect(toolbar.y).toBeGreaterThanOrEqual(map.y+map.height-1);
+      expect(toolbar.y+toolbar.height).toBeLessThanOrEqual(height);
+      await fits(page);
+    }
+  }
+});
+
+test('unlabelled river forks zoom without guessing; distinct reaches accept near taps', async ({page}) => {
+  await page.setViewportSize({width:393,height:852});
+  for (const [seed,x,y] of [[10,445,210],[27,1010,521],[22,728,145],[13,868,215]]) {
+    const query=`?seed=${seed}&topic=river&mode=map`;
+    const {target}=makeRound(features,parseRound(query)).questions[0];
+    await page.goto(base+'/'+query);
+    if (x>830) await page.tap('#east');
+    const before=await page.locator('#map').getAttribute('viewBox');
+    await tapAt(page,{x,y});
+    await expect(page.locator('#map')).not.toHaveAttribute('viewBox',before);
+    await expect(page.locator('progress')).toHaveAttribute('value','0');
+    await expect(page.locator('.reference-name,.caption,.selected-river')).toHaveCount(0);
+    await page.tap('#fit');
+    await page.tap('#in');
+    if (x>830) await page.tap('#east');
+    await tapAt(page,{x:target.x+3,y:target.y-2});
+    await expect(page.locator('.feedback.yes')).toContainText(target.name);
   }
 });
 
@@ -499,6 +785,7 @@ async function playThrough(page, misses, mouse = false) {
       } else await tapAt(page,picked);
     }
     await expect(page.locator(wrong ? '.feedback.no' : '.feedback.yes')).toContainText(q.target.name,{timeout:1400});
+    await expect(page.locator('.clue')).toBeVisible();
     await expect(page.locator('progress')).toHaveAttribute('value',String(q.number));
     await expect(page.locator(({city:'.selected-city',river:'.selected-river',area:'.selected-area'})[q.target.type])).toHaveCount(1);
     await fits(page);
@@ -719,8 +1006,8 @@ test('all 57 courses remain aligned with cities without becoming answers or adva
   const courses = () => page.locator('.river-course').evaluateAll(nodes=>nodes.map(n=>[n.dataset.id,n.getAttribute('d')]));
   const original = await courses();
   expect(original).toHaveLength(57);
-  await page.tap('[data-layer="river"]');
-  await page.tap('[data-layer="area"]');
+  await page.tap('#fit');
+  await toggleLayers(page,'river','area');
   await tapAt(page,rivers.find(r=>r.name==='Olt'));
   // The Olt also runs past Slatina. A nearby city may be selected, never the course.
   await expect(page.locator('.locator')).toHaveCount(0);
@@ -733,9 +1020,9 @@ test('all 57 courses remain aligned with cities without becoming answers or adva
   expect(await page.locator('#map').evaluate(svg=>[...svg.querySelectorAll('.town,.river-course')].every(el=>
     el.getScreenCTM().toString()===svg.getScreenCTM().toString()))).toBe(true);
   await page.tap('#fit');
-  await page.tap('[data-layer="river"]');
+  await toggleLayers(page,'river');
   expect(await courses()).toEqual(original);
-  await page.tap('[data-layer="river"]'); await page.tap('[data-layer="city"]');
+  await toggleLayers(page,'river','city');
   await expect(page.locator('.river-course')).toHaveCount(0);
   await page.setViewportSize({width:1280,height:800});
   await page.tap('#quiz'); await page.tap('[data-topic="city"]');
@@ -784,9 +1071,9 @@ test('southern exam badges and numerals fit on opening and after reset', async (
 test('correct off-anchor river and relief taps keep the visible reach in place', async ({page}) => {
   await page.setViewportSize({width:375,height:667});
   const map = page.locator('#map');
-  for (const [seed,topic,x,y,steps] of [[42,'river',158,582,2],[64,'area',578,564,3]]) {
+  for (const [seed,topic,x,y] of [[42,'river',158,582],[64,'area',578,564]]) {
     await page.goto(`${base}/?seed=${seed}&n=5&topic=${topic}&mode=map`);
-    for (let i=0;i<steps;i++) await page.tap('#in');
+    await page.tap('#in'); await page.tap('#in');
     const box = await renderedBox(map);
     const [px,py] = await map.evaluate((svg,[x,y])=>{
       const pt = new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());

@@ -162,29 +162,38 @@ function mistakePosition(f, markers, pixel, selected, bounds) {
   return f;
 }
 
-function highlight(f, pixel) {
+function highlight(f, pixel, naming = false) {
   if (!f) return '';
   if (f.type === 'area') return `<path class="selected-area" d="${shape(f)}"/>`;
   const tracks = f.type === 'river' ? [f] : f.rivers;
   const water = tracks.map(r => `<g class="selected-river" data-id="${r.id}">
-    <path d="${stream(r)}"/><path d="${stream(r)}"/></g>`).join('');
+    <path d="${stream(r)}"/><path d="${stream(r)}"/>
+    ${naming ? `<path class="track" d="${stream(r)}"/>` : ''}</g>`).join('');
   return water + (f.type === 'river' ? `<circle class="locator" cx="${f.x}" cy="${f.y}" r="${10 * pixel}"/>` : '');
 }
 
 // Fit captions in screen pixels, reserving the selected point, course, and
 // any wrong answer. If space runs out the detail panel still has the full name.
-function placeCaptions(svg, tags, incorrect, cross, {left, top}, pixel, zoom) {
+function placeCaptions(svg, tags, view, cross, {left, top}, pixel, zoom) {
+  const { selected, incorrect, contextRivers=[] } = view;
   const project = ({x,y}) => ({x:(x-left)/pixel,y:(y-top)/pixel});
   const w = svg.clientWidth, h = svg.clientHeight;
-  const reserved = [project(tags[0])];
+  const reserved = [project(selected), ...tags.filter(t=>t.type==='city').map(project)];
   if (incorrect) reserved.push(project(incorrect));
   if (cross && cross !== incorrect) reserved.push(project(cross));
-  const water = tags[0]?.rivers ?? tags;
+  const water = selected.rivers ?? (selected.type==='river' ? [selected] : contextRivers);
   const lines = water.flatMap(r => r.paths.map(line => line.map(([x,y]) => project({x,y}))));
+  // A relief label may be nowhere near the anchor. Exclude the complete
+  // footprint of every face, including the outline and the callout stroke.
+  const protectedAreas = (selected.polygons ?? []).map(face=>{
+    const xs = face.map(([x])=>(x-left)/pixel), ys = face.map(([,y])=>(y-top)/pixel);
+    return [Math.min(...xs)-4, Math.min(...ys)-4, Math.max(...xs)+4, Math.max(...ys)+4];
+  });
   const labels = [];
   const towns = tags.length > 1 && svg.querySelector('.town') ? cities.map(project) : [];
   svg.querySelectorAll('.caption').forEach((group,index) => {
     const text = group.querySelector('text'), f = tags[index], anchor = project(f);
+    const context = group.classList.contains('context-water');
     const limit = w * (zoom === 1 ? .51 : .74);
     if (text.getBBox().width > limit && f.name.includes(' ')) {
       const words = f.name.split(' ');
@@ -192,15 +201,25 @@ function placeCaptions(svg, tags, incorrect, cross, {left, top}, pixel, zoom) {
       text.innerHTML = `<tspan x="0">${words.slice(0,split).join(' ')} </tspan><tspan x="0" dy="1.1em">${words.slice(split).join(' ')}</tspan>`;
     }
     const box = text.getBBox();
-    if (box.width > limit || box.height > h*.22 || anchor.x < 0 || anchor.x > w || anchor.y < 0 || anchor.y > h) {
+    if (box.width > limit || box.height > h*.22 || (!context && (anchor.x < 0 || anchor.x > w || anchor.y < 0 || anchor.y > h))) {
       group.remove();
       return;
     }
     const bw = box.width+8, bh = box.height+2;
     const sides = f.type === 'river' ? [1,-1] : [-1,1];
     // A river caption can point to another bend. Keep the city pin fixed.
-    const anchors = [anchor];
-    if (index) {
+    const anchors = context ? [] : [anchor];
+    if (context) {
+      const target = project(selected);
+      const bends = f.paths.flat().map(([x,y])=>project({x,y})).filter(p=>
+        p.x>4 && p.x<w-4 && p.y>4 && p.y<h-4 && !protectedAreas.some(([l,t,r,b])=>
+          p.x>=l && p.x<=r && p.y>=t && p.y<=b));
+      bends.sort((a,b)=>distance(a,target)-distance(b,target));
+      for (const bend of bends) {
+        if (anchors.every(p=>distance(p,bend)>18)) anchors.push(bend);
+        if (anchors.length===5) break;
+      }
+    } else if (index && f.type==='river') {
       for (const [x,y] of f.paths[0]) {
         const bend = project({x,y});
         if (distance(bend,anchor)<75 && bend.x>0 && bend.x<w && bend.y>0 && bend.y<h &&
@@ -210,7 +229,7 @@ function placeCaptions(svg, tags, incorrect, cross, {left, top}, pixel, zoom) {
     let best, cost = Infinity;
     for (const point of anchors) {
       const positions = [];
-      for (const gap of [17,30,45,64,84]) for (const side of sides) {
+      for (const gap of (context ? [9,17,26] : [17,30,45,64,84])) for (const side of sides) {
         for (const shift of [0,.4,-.4]) {
           positions.push([point.x-bw/2+bw*shift,side<0 ? point.y-gap-bh : point.y+gap]);
           positions.push([side<0 ? point.x-gap-bw : point.x+gap,point.y-bh/2+bh*shift]);
@@ -220,6 +239,7 @@ function placeCaptions(svg, tags, incorrect, cross, {left, top}, pixel, zoom) {
         const x = clamp(px,5,w-bw-5), y = clamp(py,5,h-bh-5);
         const overlaps = (l,t,r,b) => x < r && x+bw > l && y < b && y+bh > t;
         if ((zoom===1 && x<.12*w && y<.26*h) ||
+            protectedAreas.some(bounds=>overlaps(...bounds)) ||
             reserved.some(p=>overlaps(p.x-14,p.y-14,p.x+14,p.y+14)) ||
             labels.some(p=>overlaps(p.x-4,p.y-4,p.right+4,p.bottom+4)) ||
             lines.some(line=>line.some((p,i)=>{
@@ -229,9 +249,9 @@ function placeCaptions(svg, tags, incorrect, cross, {left, top}, pixel, zoom) {
         const leader = Math.hypot(point.x-clamp(point.x,x,x+bw),point.y-clamp(point.y,y,y+bh));
         if (index && leader>cost) continue;
         const covered = index ? towns.filter(p=>overlaps(p.x-4,p.y-4,p.x+4,p.y+4)).length : 0;
-        const score = leader + covered*12 + distance(point,anchor)*.1;
+        const score = leader + covered*12 + distance(point,context ? reserved[0] : anchor)*.1;
         if (score < cost) { best = {x,y,point}; cost = score; }
-        if (!index || (covered===0 && leader<=17)) break;
+        if ((!index && !context) || (covered===0 && leader<=17)) break;
       }
     }
     if (!best) { group.remove(); return; }
@@ -240,7 +260,7 @@ function placeCaptions(svg, tags, incorrect, cross, {left, top}, pixel, zoom) {
     group.setAttribute('transform',`translate(${left+x*pixel} ${top+y*pixel}) scale(${pixel})`);
     const ax = point.x-x, ay = point.y-y;
     const endX = clamp(ax,0,bw), endY = clamp(ay,0,bh);
-    const offset = (index ? 2 : 11)/Math.hypot(ax-endX,ay-endY);
+    const offset = (group.classList.contains('reference') ? 4 : index || context ? 2 : 11)/Math.hypot(ax-endX,ay-endY);
     group.querySelector('path').setAttribute('d',`M${endX} ${endY}L${ax+(endX-ax)*offset} ${ay+(endY-ay)*offset}`);
     const bg = group.querySelector('rect');
     bg.setAttribute('width',bw);
@@ -249,9 +269,50 @@ function placeCaptions(svg, tags, incorrect, cross, {left, top}, pixel, zoom) {
   });
 }
 
+// A few named towns give a cropped map its bearings. Leave room for the
+// dots and the active pair; the names themselves are also tap targets.
+const landmarks = ['București','Cluj-Napoca','Brașov','Iași','Timișoara','Sibiu','Constanța',
+  'Craiova','Deva','Suceava','Galați','Oradea','Târgu Mureș','Baia Mare','Sulina','Arad'];
+const towns = cities.toSorted((a,b) => (landmarks.indexOf(a.name)+1 || 99) - (landmarks.indexOf(b.name)+1 || 99));
+
+function orient(svg, selected, {left,top}, pixel) {
+  const project = p => ({x:(p.x-left)/pixel, y:(p.y-top)/pixel});
+  const dots = cities.map(project);
+  const boxes = [...svg.querySelectorAll('.callout,.selected-city,.selected-area')].map(node => {
+    const {x,y,width,height} = node.getBoundingClientRect(), frame = svg.getBoundingClientRect();
+    return {x:x-frame.x, y:y-frame.y, width, height};
+  });
+  const hits = [];
+  const size = parseFloat(getComputedStyle(document.documentElement).fontSize) * .875;
+  const w = svg.clientWidth, h = svg.clientHeight;
+  const labels = [];
+  for (const city of towns) {
+    if (city === selected) continue;
+    const pt = project(city);
+    if (pt.x < 8 || pt.x > w-8 || pt.y < 8 || pt.y > h-8) continue;
+    const width = city.name.length * size * .59 + 6, height = size*1.4;
+    for (const [x,y] of [[pt.x+8,pt.y-height/2],[pt.x-width-8,pt.y-height/2],
+      [pt.x-width/2,pt.y-height-8],[pt.x-width/2,pt.y+8]]) {
+      if (x<6 || x+width>w-6 || y<6 || y+height>h-6) continue;
+      if (dots.some(p=>p.x>x-6 && p.x<x+width+6 && p.y>y-6 && p.y<y+height+6)) continue;
+      if (boxes.some(b=>x<b.x+b.width+16 && x+width>b.x-16 && y<b.y+b.height+26 && y+height>b.y-26)) continue;
+      boxes.push({x,y,width,height});
+      hits.push({city,x:left+x*pixel,y:top+y*pixel,w:width*pixel,h:height*pixel});
+      labels.push(`<text class="bearing" text-anchor="middle" transform="translate(${left+(x+width/2)*pixel} ${top+(y+height/2+size*.33)*pixel}) scale(${pixel})">${city.name}</text>`);
+      break;
+    }
+    if (hits.length >= Math.min(12, Math.ceil(w*h/32000))) break;
+  }
+  svg.insertAdjacentHTML('beforeend',labels.join(''));
+  return hits;
+}
+
 export function createMap(svg, select) {
   let view, markers = [], zoom = 1, cx = 562, cy = 405, pixel;
-  let manual = false, lastWidth, lastHeight;
+  let region, detail, labels = [];
+  const overview = document.querySelector('#overview');
+  overview.querySelector('path').setAttribute('d',outline);
+  let manual = false, lastWidth, lastHeight, lastFontSize;
   const portrait = matchMedia('(orientation:portrait) and (max-width:759px)');
   let keyboardIndex = -1;
   const pointers = new Map();
@@ -259,15 +320,22 @@ export function createMap(svg, select) {
 
   function draw(opening = false, reveal = false) {
     if (!view || !svg.clientWidth || !svg.clientHeight) return;
-    const { layers, selected, exam = [], active, incorrect, label } = view;
+    const { layers, selected, exam = [], active, incorrect, label, reference, contextRivers=[] } = view;
     const W = lastWidth = svg.clientWidth, H = lastHeight = svg.clientHeight;
-    svg.classList.toggle('large-text', parseFloat(getComputedStyle(document.documentElement).fontSize) >= 24);
+    lastFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    svg.classList.toggle('large-text', lastFontSize >= 24);
     const fit = Math.max(width/W, height/H);
+    const search = clamp(H*fit/790,1,2.2);
+    region = view.explore && portrait.matches ? clamp(H*fit/745,1.5,3)
+      : view.assist && portrait.matches ? Math.max(1.8,search) : 1.8;
+    detail = clamp(fit * 2, 4, 8);
     if (opening) {
       cx = 562; cy = 405;
       // The opening of a search depends only on the frame, never on the answer.
-      zoom = view.short && portrait.matches
-        ? clamp(H*fit/height, 1, 1.38) : 1;
+      zoom = 1;
+      if (view.short && portrait.matches) zoom = view.assist ? search : clamp(H*fit/height,1,1.38);
+      if (view.explore && portrait.matches) { zoom = region; cx = 540; }
+      if (view.explore && selected) { cx = selected.x; cy = selected.y; }
     }
     pixel = fit/zoom;
     const points = [];
@@ -307,9 +375,9 @@ export function createMap(svg, select) {
     cy = h >= height ? 405 : clamp(cy, h / 2 - 10, 820 - h / 2);
     svg.setAttribute('viewBox', `${cx-w/2} ${cy-h/2} ${w} ${h}`);
     const visible = type => layers.includes(type);
-    const landmarks = visible('city') || exam.length;
-    const water = landmarks || view.explore ? rivers : subjectRivers;
-    const dot = clamp(2.6 + svg.clientWidth / 500, 3, 5) * pixel;
+    const landmarks = visible('city') || exam.length || reference;
+    const water = landmarks || view.explore ? rivers : visible('river') ? subjectRivers : contextRivers;
+    const dot = clamp(2.6 + svg.clientWidth / 500 + ((view.explore || view.assist) && zoom>1 ? 1.3 : 0), 3, 5) * pixel;
     const bounds = {left:cx-w/2,top:cy-h/2,w,h};
     const cross = mistakePosition(incorrect,markers,pixel,selected,bounds);
     const tags = [];
@@ -318,6 +386,13 @@ export function createMap(svg, select) {
       const r = selected.rivers[0];
       tags.push(r);
     }
+    const inFrame = p => Math.abs(p.x-cx) <= w/2 && Math.abs(p.y-cy) <= h/2;
+    if (reference && inFrame(reference)) tags.push(reference);
+    // Only label a few courses, even when a clue names an entire delta.
+    tags.push(...contextRivers.slice(0,3-tags.length));
+    const mark = reference && inFrame(reference) && (!cross || distance(cross,reference)>12*pixel)
+      && (selected.type==='area' || distance(selected,reference)>16*pixel);
+    svg.toggleAttribute('data-away', Boolean(view.explore && selected?.type==='city' && !inFrame(selected)));
     const focus = view.options[keyboardIndex];
     svg.innerHTML = `<defs>
       <pattern id="ink" width="${7*pixel}" height="${7*pixel}" patternUnits="userSpaceOnUse" patternTransform="rotate(40)">
@@ -333,9 +408,10 @@ export function createMap(svg, select) {
     ${exam.filter(q => q.target.type === 'area').map(q => `<path class="shaded" d="${shape(q.target)}"/>`).join('')}
     ${selected?.type === 'area' ? highlight(selected, pixel) : ''}
     <path class="outline" d="${outline}"/>
-    ${visible('river') || landmarks ? water.map(r => `<path class="river-course" data-id="${r.id}" d="${stream(r)}"/>`).join('') : ''}
-    ${selected?.type === 'river' || (selected?.type === 'city' && label) ? highlight(selected, pixel) : ''}
+    ${visible('river') || landmarks || contextRivers.length ? water.map(r => `<path class="river-course${contextRivers.includes(r) ? ' comparison-course' : ''}" data-id="${r.id}" d="${stream(r)}"/>`).join('') : ''}
+    ${selected?.type === 'river' || (selected?.type === 'city' && label) ? highlight(selected, pixel, view.short && selected.type==='river') : ''}
     ${visible('city') ? cities.map(f => `<circle class="town" data-id="${f.id}" cx="${f.x}" cy="${f.y}" r="${dot}"/>`).join('') : ''}
+    ${mark ? `<path class="reference-mark" d="M0 -6L6 0L0 6L-6 0Z" transform="translate(${reference.x} ${reference.y}) scale(${pixel})"/>` : ''}
     ${cross && cross!==incorrect ? `<path class="leader" d="M${incorrect.x},${incorrect.y}L${cross.x},${cross.y}"/>` : ''}
     ${selected?.type === 'city' ? `<g class="selected-city" transform="translate(${selected.x} ${selected.y}) scale(${pixel})">
       <circle class="halo" r="13"/>
@@ -343,36 +419,67 @@ export function createMap(svg, select) {
     ${cross ? `<g transform="translate(${cross.x} ${cross.y}) scale(${pixel})">
       <path class="cross-halo" d="M-6 -6L6 6M-6 6L6 -6"/><path class="cross" d="M-6 -6L6 6M-6 6L6 -6"/></g>` : ''}
     ${markers.map(m => numberSymbol(m, pixel, m.target === active)).join('')}
-    ${tags.map((f,i) => `<g class="caption ${f.type}"><path/><rect class="callout" rx="4"/><text class="${i ? 'water-name' : 'place'} ${f.type}">${f.name}</text></g>`).join('')}
+    ${tags.map((f,i) => {
+      const kind = f===reference ? 'reference' : contextRivers.includes(f) ? 'context-water' : f.type;
+      const style = kind==='reference' ? 'reference-name' : kind==='context-water' ? 'context-name' : i ? 'water-name' : 'place';
+      return `<g class="caption ${kind}"><path/><rect class="callout" rx="4"/><text class="${style} ${f.type}">${f.name}</text></g>`;
+    }).join('')}
     ${focus ? `<circle class="key-focus" cx="${focus.x}" cy="${focus.y}" r="${13*pixel}"/>` : ''}`;
-    if (tags.length) placeCaptions(svg,tags,incorrect,cross,bounds,pixel,zoom);
+    if (tags.length) placeCaptions(svg,tags,view,cross,bounds,pixel,zoom);
+    if (mark && !svg.querySelector('.reference-name')) svg.querySelector('.reference-mark').remove();
+    labels = view.explore && visible('city') && zoom>1 ? orient(svg,selected,bounds,pixel) : [];
+    if (view.explore || view.assist) {
+      const viewport = overview.querySelector('rect');
+      viewport.setAttribute('x', Math.max(-18,bounds.left));
+      viewport.setAttribute('y', Math.max(-10,bounds.top));
+      viewport.setAttribute('width', Math.min(w,width));
+      viewport.setAttribute('height', Math.min(h,height));
+    }
     svg.dataset.zoom = zoom.toFixed(2);
     document.querySelector('#out').disabled = zoom <= 1;
-    document.querySelector('#in').disabled = zoom >= 12;
+    document.querySelector('#in').disabled = zoom >= detail;
+    document.querySelector('#in').title = zoom < region-.001 ? 'Mărește la scară regională' : 'Mărește pentru detalii locale';
+    document.querySelector('#out').title = zoom > region+.001 ? 'Revino la regiune' : 'Vezi toată țara';
     document.querySelector('#west').disabled = bounds.left <= -18;
     document.querySelector('#east').disabled = bounds.left+w >= 1142;
   }
 
   function scale(factor, anchor = {x:cx,y:cy}) {
     manual = true;
+    document.querySelector('#hint').textContent = '';
     const next = clamp(zoom * factor, 1, 12);
     cx = anchor.x - (anchor.x - cx) * zoom / next;
     cy = anchor.y - (anchor.y - cy) * zoom / next;
     zoom = next;
     draw();
   }
-  function reset() { manual = true; zoom = 1; cx = 562; cy = 405; draw(); }
-  function pan(direction) {
-    manual = true;
-    cx += direction*svg.clientWidth*pixel*.75;
+  function reset() {
+    manual = true; zoom = 1; cx = 562; cy = 405;
+    document.querySelector('#hint').textContent = '';
     draw();
   }
-  function zoomButton(factor) {
-    if (view.selected) { cx = view.selected.x; cy = view.selected.y; }
-    scale(factor);
+  function pan(direction) {
+    manual = true;
+    document.querySelector('#hint').textContent = '';
+    // The two edges are one tap apart at search scale. At local detail
+    // retain overlap so a student can follow a course across the frame.
+    cx += direction*(zoom<=2.2 ? width : svg.clientWidth*pixel*.75);
+    draw();
   }
-  document.querySelector('#in').onclick = () => zoomButton(1.8);
-  document.querySelector('#out').onclick = () => zoomButton(1 / 1.8);
+  function zoomButton(closer) {
+    document.querySelector('#hint').textContent = '';
+    const next = closer ? (zoom < region-.001 ? region : detail) : (zoom > region+.001 ? region : 1);
+    if (next === 1) return reset();
+    const anchor = view.options[keyboardIndex] ?? view.selected;
+    if (anchor && Math.abs(cx-anchor.x)<svg.clientWidth*pixel/2 && Math.abs(cy-anchor.y)<svg.clientHeight*pixel/2) {
+      cx = anchor.x; cy = anchor.y;
+    }
+    manual = true;
+    zoom = next;
+    draw();
+  }
+  document.querySelector('#in').onclick = () => zoomButton(true);
+  document.querySelector('#out').onclick = () => zoomButton(false);
   document.querySelector('#fit').onclick = reset;
   document.querySelector('#west').onclick = () => pan(-1);
   document.querySelector('#east').onclick = () => pan(1);
@@ -398,6 +505,7 @@ export function createMap(svg, select) {
       scale(distance(current, other) / Math.max(1, distance(p,other)), anchor);
     } else if (p.moved && zoom > 1) {
       manual = true;
+      document.querySelector('#hint').textContent = '';
       cx -= (current.x-p.x)*pixel;
       cy -= (current.y-p.y)*pixel;
       draw();
@@ -409,6 +517,8 @@ export function createMap(svg, select) {
     pointers.delete(e.pointerId);
     if (p && !p.moved && view.options.length) {
       const point = local(e);
+      const label = labels.find(b=>point.x>=b.x && point.x<=b.x+b.w && point.y>=b.y && point.y<=b.y+b.h);
+      if (label) return select(label.city, nearest(label.city,view.options,pixel));
       const candidates = nearest(point, view.options, pixel, markers);
       const [first, second] = candidates;
       if (view.assist && view.options[0].type==='area' && zoom < 3 &&
@@ -420,9 +530,18 @@ export function createMap(svg, select) {
       }
       // No answer is read here: a touch between two close symbols opens a
       // larger view of that cluster, irrespective of which one is correct.
-      if (view.assist && second && zoom < 12 && first.type !== 'area') {
+      if (view.assist && second && first.type !== 'area') {
         const a = gap(point,first)/pixel, b = gap(point,second)/pixel;
-        if (a > 1.2 && b <= 16 && b-a < 7) {
+        if (zoom>=12 && first.type==='river' && b<=1.3) {
+          document.querySelector('#hint').textContent = 'Atinge râul mai departe de confluență.';
+          return;
+        }
+        // A near-direct hit on one stroke is decisive unless the other
+        // course is very close. Give wider misses more room for correction.
+        const unclear = first.type==='river'
+          ? b<=1.3 || (a>1.2 && b<=20 && b-a<(a<3 ? 6 : 11))
+          : a>1.2 && b<=16 && b-a<7;
+        if (zoom<12 && unclear) {
           cx = point.x; cy = point.y;
           scale(clamp(48 / (a+b), 2, 10));
           document.querySelector('#hint').textContent = first.type === 'city' ? 'Atinge punctul.' : 'Atinge râul.';
@@ -451,6 +570,9 @@ export function createMap(svg, select) {
   };
   const resize = new ResizeObserver(() => {
     const resized = lastWidth !== svg.clientWidth || lastHeight !== svg.clientHeight;
+    // A screen change already drew the new frame synchronously. Don't replace
+    // the same SVG descendants a second time during the first interaction.
+    if (!resized && lastFontSize === parseFloat(getComputedStyle(document.documentElement).fontSize)) return;
     draw(resized && !manual && !view.feedback, resized && !view.explore);
   });
   portrait.addEventListener('change', () => {
@@ -478,6 +600,7 @@ export function createMap(svg, select) {
     svg.setAttribute('role',view.options.length ? 'application' : 'group');
     svg.setAttribute('aria-label',view.options.length ?
       'Harta României. Folosește săgețile pentru a naviga și Enter pentru a alege.' : 'Harta României');
+    if (view.focus && view.selected) { cx = view.selected.x; cy = view.selected.y; }
     draw(!keepZoom, !view.explore);
   };
 }

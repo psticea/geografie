@@ -1,14 +1,15 @@
 import { cities, rivers, features, quizFeatures } from './atlas.js';
 import { createMap } from './map.js';
+import { clue, referenceCity, referenceRivers } from './clues.js';
 import { makeRound, parseRound, roundUrl, answer, advance, mistakes, types } from './quiz.js';
 
 const $ = selector => document.querySelector(selector);
-const names = { city:'Orașe', river:'Râuri', area:'Relief', all:'Toate' };
+const names = { all:'Toate', city:'Orașe', river:'Râuri', area:'Relief' };
 const singular = { city:'oraș', river:'râu', area:'zonă de relief' };
 const ambiguous = new Set(cities.filter(c => rivers.some(r => r.name === c.name)).map(c => c.name));
 const intro = $('#intro'), panel = $('#panel'), dialog = $('#settings'), content = $('#content');
 const state = {
-  screen:'explore', layers:[...types], selected:cities.find(f => f.name === 'Arad'),
+  screen:'explore', layers:[...types], selected:null,
   count:5, topic:'all', mode:'both', round:null, review:0, nearby:[], sound:false
 };
 const map = createMap($('#map'), (feature, nearby, point, keyboard) => {
@@ -30,8 +31,8 @@ const symbol = type => `<i class="symbol ${type}" aria-hidden="true">${{
   river:icon('M2 18C6 5 16 19 22 6'),
   area:icon('M3 8L12 3L21 7L19 17L10 21L3 16Z')
 }[type]}</i>`;
-const water = (f, landmark = false) => f.rivers?.length ? `<p class="water">${symbol('river')}${landmark ? (f.rivers.length === 1 ? 'Râu: ' : 'Râuri: ') : ''}${f.rivers.map(r => r.name).join(' · ')}</p>
-  ${f.rivers.some(r=>r.local) ? '<p class="note">Reper local · traseu schematic</p>' : ''}` : '';
+const note = f => f.local || f.rivers?.some(r=>r.local) ? '<p class="note">Reper local · traseu schematic</p>' : '';
+const shortcut = f => `<button data-select="${f.id}">${symbol(f.type)}${f.name}</button>`;
 const share = () => button('share',icon('M10 14C6 10 12 6 15 4A4 4 0 0 1 21 10L17 14M14 10C18 14 12 18 9 20A4 4 0 0 1 3 14L7 10')+'Copiază linkul','link') + '<div id="message" role="status"></div>';
 const cross = icon('M5 5L19 19M5 19L19 5');
 const tick = icon('M4 12L9 17L20 6');
@@ -46,34 +47,64 @@ function screen(next, keepScroll = false) {
   $('#explore').setAttribute('aria-pressed', exploring);
   $('#quiz').setAttribute('aria-pressed', !exploring);
   $('#index').hidden = !exploring;
+  $('#layers').hidden = !exploring;
   $('#hint').textContent = '';
   $('#step').replaceChildren();
   $('#announcement').textContent = '';
 }
 
-function explore(keepZoom = false) {
+function openLayers() {
+  modal('Straturi pe hartă',`<div class="layers">${types.map(t =>
+    `<button data-layer="${t}" aria-pressed="${state.layers.includes(t)}">${symbol(t)}${names[t]}<span class="toggle">${tick}</span></button>`).join('')}</div>
+    <p>Cu orașele pe hartă, râurile rămân repere chiar dacă nu le poți selecta.</p>`);
+}
+
+function discoveries(options, selected, nearby) {
+  const candidates = options.filter(f => f!==selected && !selected?.rivers?.includes(f));
+  if (!selected) {
+    const examples = ['Deva','Mureș'];
+    return examples.map(name=>candidates.find(f=>f.name===name)).filter(Boolean);
+  }
+  const distance = f => Math.hypot(f.x-selected.x, f.y-selected.y);
+  const closest = candidates.filter(f=>distance(f)<120).sort((a,b)=>distance(a)-distance(b));
+  const related = closest.filter(c=>c.rivers?.includes(selected));
+  const suggestions = [...nearby.filter(f=>candidates.includes(f)), ...related, ...closest];
+  // Keep one useful next stop visible even if rivers overlap the town dot.
+  const town = suggestions.find(f=>f.type==='city');
+  const first = town ?? suggestions[0];
+  const second = suggestions.find(f=>f!==first && f.name.length+first.name.length<24);
+  return [first,second].filter(Boolean);
+}
+
+function explore(keepZoom = false, focus = false) {
   screen('explore');
   const { layers, selected, nearby } = state;
+  const options = features.filter(f => layers.includes(f.type));
+  const suggestions = discoveries(options,selected,nearby);
+  const landmarksOnly = layers.includes('city') && !layers.includes('river');
   intro.replaceChildren();
-  panel.innerHTML = (selected ? `<div class="place-pair"><h2>${symbol(selected.type)}${selected.name}</h2>${water(selected)}</div>` : '') +
-    `${selected?.local ? '<p>Reper local · traseu schematic</p>' : !layers.length ? '<p>Activează un strat.</p>' : ''}
-    <div class="layers" role="group" aria-label="Straturi pe hartă"><h3>Straturi pe hartă</h3>${types.map(t =>
-      `<button data-layer="${t}" aria-pressed="${layers.includes(t)}">${symbol(t)}${names[t]}<span class="toggle">${tick}</span></button>`).join('')}</div>` +
-    (nearby.length ? `<div class="nearby"><b>În apropiere</b>${nearby.slice(0, 5).map(f =>
-      `<button class="link" data-select="${f.id}">${symbol(f.type)}${f.name}</button>`).join('')}</div>` : '');
-  map({ layers, selected, label:true, explore:true, options:features.filter(f => layers.includes(f.type)) }, keepZoom);
+  panel.innerHTML = (selected ? `<div class="place-pair"><h2>${symbol(selected.type)}${selected.name}</h2>
+    ${selected.rivers?.length ? `<div class="water">${landmarksOnly
+      ? symbol('river')+selected.rivers.map(r=>r.name).join(' · ') : selected.rivers.map(shortcut).join('')}</div>` : ''}
+    ${note(selected)}</div>` :
+    `<h2>${layers.length ? 'Atinge un loc pe hartă' : 'Deschide „Straturi” ca să alegi ce vezi.'}</h2>`) +
+    (landmarksOnly ? '<p class="note">Râurile sunt repere. Activează „Râuri” ca să le selectezi.</p>' :
+      !selected && layers.length ? '<p class="guidance"><span>Trage harta ca să vezi și alte locuri.</span><span>Mărește harta pentru mai multe detalii.</span></p>' : '') +
+    (suggestions.length ? `<div class="nearby"><span>${selected ? 'În apropiere' : 'Descoperă'}</span>${suggestions.map(shortcut).join('')}</div>` : '') +
+    (selected?.type==='city' ? `<button class="recenter" data-select="${selected.id}">${icon('M12 2V6M12 18V22M2 12H6M18 12H22M4 12a8 8 0 1 0 16 0a8 8 0 1 0 -16 0')}Revino la ${selected.name}</button>` : '');
+  map({ layers, selected, label:true, explore:true, options, focus }, keepZoom);
   if (selected) $('#announcement').textContent = $('.place-pair').innerText;
 }
 
 function setup() {
   screen('setup');
   const exam = state.count === 20;
-  intro.innerHTML = '<h1>Pregătește testul</h1>';
-  panel.innerHTML = `<h3>Număr de întrebări</h3>${options('count',{5:'5',10:'10',20:'20 · Examen'},state.count)}
+  intro.innerHTML = '<h1>Pregătește testul</h1><p>Întrebările sunt alese la întâmplare.</p>';
+  panel.innerHTML = `<h3>Câte întrebări?</h3>${options('count',{5:'5',10:'10',20:'20 · Examen'},state.count)}
     ${exam ? '<p>6 orașe, 6 râuri și 8 zone de relief pe o singură hartă numerotată.</p>' :
-      `<h3>Temă</h3>${options('topic',names,state.topic)}`}
+      `<h3>Ce exersezi?</h3>${options('topic',names,state.topic)}`}
     <h3>Cum răspunzi?</h3>
-    ${options('mode',{both:'Alternativ',map:'Pe hartă',name:'Nume'},state.mode)}
+    <div class="modes">${options('mode',{both:'Ambele variante, pe rând',map:'Găsesc locul pe hartă',name:'Aleg numele din listă'},state.mode)}</div>
     ${button('start','Începe testul'+arrow,'primary')}`;
   map({ layers:state.topic === 'all' || exam ? types : [state.topic], options:[] });
 }
@@ -115,6 +146,8 @@ function correctLocation(q, chosen, keepZoom = false) {
     layers:exam ? ['river'] : [q.target.type],
     exam:exam ? state.round.questions : [], active:q.target, selected:q.target,
     label:!exam, feedback:true, incorrect, correctTap:incorrect ? null : tap,
+    reference:exam ? null : referenceCity(q.target),
+    contextRivers:exam ? [] : referenceRivers(q.target),
     wrongTap:q.mode === 'map' ? incorrect : null, options:[]
   }, keepZoom);
 }
@@ -122,10 +155,11 @@ function correctLocation(q, chosen, keepZoom = false) {
 function correction(q, chosen) {
   const right = chosen === q.target;
   return `<div class="feedback ${right ? 'yes' : 'no'}">
-    <strong>${right ? tick + ' Corect!' : `<span>${cross}Greșit.</span> Răspuns corect:`}</strong>
+    <strong>${right ? tick + ' Corect!' : state.screen==='results'
+      ? `Întrebarea ${q.number} · Răspuns corect:` : `<span>${cross}Greșit.</span> Răspuns corect:`}</strong>
     <h2>${q.marker ? `${q.marker}. ` : ''}${q.target.name}</h2>
     ${right ? '' : `<p class="given">Ai ales ${chosen.name}.</p>`}
-    ${water(q.target, true)}</div>`;
+    <p class="clue">${clue(q.target)}</p>${note(q.target)}</div>`;
 }
 
 function question(q) {
@@ -150,6 +184,8 @@ function play() {
   $('main').classList.toggle('compact', !exam && f.type === 'area');
   $('main').classList.toggle('naming', !find);
   $('main').classList.toggle('exam', exam);
+  $('main').classList.toggle('search', find && !exam);
+  $('main').classList.toggle('streams', f.type==='river' && !exam);
   intro.innerHTML = `<div class="row"><b><span class="sr-only">Întrebarea ${q.number} din ${config.count}</span><span aria-hidden="true">${q.number} / ${config.count}</span></b><span>Scor: ${answers.length - mistakes(state.round).length}</span></div>
     <progress aria-label="Răspunsuri date" max="${config.count}" value="${answers.length}"></progress>
     <h1>${prompt}</h1>`;
@@ -175,20 +211,35 @@ function play() {
 function results() {
   const reviewing = state.screen === 'results';
   screen('results', reviewing);
-  const { answers, config } = state.round, wrong = mistakes(state.round), item = wrong[state.review];
+  const { answers, config, questions } = state.round, wrong = mistakes(state.round);
+  const list = wrong.length ? wrong : questions, item = list[state.review];
+  const breakdown = types.map(type=>{
+    const group = questions.filter(q=>q.target.type===type);
+    const matched = group.filter(q=>answers[q.number-1]===q.target);
+    return group.length ? `<span>${names[type]} <b>${matched.length}/${group.length}</b></span>` : '';
+  }).join('');
   intro.innerHTML = `<h1>Rezultat: ${config.count - wrong.length} / ${config.count}</h1>
-    ${item ? `<p>De revăzut: ${state.review+1} din ${wrong.length} · Întrebarea ${item.number}</p>` : `<h2>${tick}Toate răspunsurile sunt corecte!</h2>`}`;
-  let review = '';
-  if (item) {
-    const given = answers[item.number - 1];
-    correctLocation(item, given, reviewing);
-    // Keep navigation above the variable-length explanation, away from retry.
-    if (wrong.length > 1) review = '<div class="row">' + button('previous',arrow+'Înapoi') + button('forward','Înainte'+arrow,'primary') + '</div>';
-    review += correction(item, given);
-  } else map({ layers:types, options:[] });
-  panel.innerHTML = review + button('retry','Repetă testul',wrong.length > 1 ? 'link' : 'primary') +
-    `<div class="result-links">${button('new','Test nou','link')}${share()}</div>`;
+    ${wrong.length ? '' : `<h2>${tick}Toate răspunsurile sunt corecte!</h2>`}
+    ${config.topic==='all' ? `<p class="breakdown">${breakdown}</p>` : ''}`;
+  const given = answers[item.number-1];
+  correctLocation(item, given, reviewing);
+  const controls = list.length>1 ? '<div class="row">' + button('previous',arrow+'Înapoi') +
+    `<span>${wrong.length ? 'Greșeli' : 'Repere'} · ${state.review+1}/${list.length}</span>` + button('forward','Înainte'+arrow) + '</div>' : '';
+  const recap = wrong.length ? correction(item, given) :
+    `<div class="feedback"><h2>${item.target.name}</h2><p class="clue">${clue(item.target)}</p>${note(item.target)}</div>`;
+  panel.innerHTML = controls + recap + button('new','Test nou, la întâmplare'+arrow,'primary') +
+    `<div class="result-links">${button('retry','Repetă testul','link')}${share()}</div>`;
   $('#announcement').textContent = [intro.innerText,$('.feedback')?.innerText].join(' ');
+}
+
+function reviewStep(delta) {
+  const count = mistakes(state.round).length || state.round.questions.length;
+  state.review = (state.review + count + delta) % count;
+  results();
+}
+
+function fresh(config) {
+  start({...config, seed:crypto.getRandomValues(new Uint32Array(1))[0]});
 }
 
 function modal(title, html) {
@@ -234,15 +285,15 @@ const actions = {
   close:() => dialog.close(), resume:() => dialog.close(),
   sound:() => { state.sound = $('#sound').checked; },
   index:() => openIndex(),
+  layers:openLayers,
   explore:() => leave(() => { history.replaceState(null,'',location.pathname); explore(); }),
   quiz:() => leave(() => { history.replaceState(null,'',location.pathname); setup(); }),
-  start:() => start({ count:state.count, topic:state.count === 20 ? 'all' : state.topic,
-    mode:state.mode, seed:crypto.getRandomValues(new Uint32Array(1))[0] }),
+  start:() => fresh({ count:state.count, topic:state.count === 20 ? 'all' : state.topic, mode:state.mode }),
   next:() => { state.round = advance(state.round); play(); },
   share:copy, retry:() => start(state.round.config),
-  new:() => { history.replaceState(null,'',location.pathname); setup(); },
-  previous:() => { state.review = (state.review || mistakes(state.round).length) - 1; results(); },
-  forward:() => { state.review = (state.review + 1) % mistakes(state.round).length; results(); }
+  new:() => fresh(state.round.config),
+  previous:() => reviewStep(-1),
+  forward:() => reviewStep(1)
 };
 
 // The next screen can place an answer or replay at the exact same point.
@@ -264,7 +315,7 @@ document.addEventListener('click', guardTransition, true);
 document.addEventListener('click', e => {
   const control = e.target.closest('button, input');
   if (!control) return;
-  if (['start','retry','next'].includes(control.id) && e.detail) {
+  if (['start','retry','new','next'].includes(control.id) && e.detail) {
     transitionTap = { x:e.clientX, y:e.clientY, time:e.timeStamp };
   }
   const { layer, select, list, choice, count, mode, topic } = control.dataset;
@@ -272,13 +323,15 @@ document.addEventListener('click', e => {
     state.layers = state.layers.includes(layer) ? state.layers.filter(t => t !== layer) : [...state.layers,layer];
     if (state.selected?.type === layer) state.selected = null;
     state.nearby = [];
+    control.setAttribute('aria-pressed',state.layers.includes(layer));
     explore(true);
   } else if (select !== undefined) {
+    const fromIndex = dialog.open;
     dialog.close();
     state.selected = features[select];
     if (!state.layers.includes(state.selected.type)) state.layers.push(state.selected.type);
     state.nearby = [];
-    explore();
+    explore(!fromIndex,true);
   } else if (list) openIndex(list);
   else if (choice !== undefined) submit(features[choice], null, e.detail === 0);
   else if (count || mode || topic) {
