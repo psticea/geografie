@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { features, quizFeatures } from '../public/atlas.js';
+import { makeRound, answer, advance, mistakes, parseRound, roundUrl, types } from '../public/quiz.js';
+import { nearest, positionNumbers } from '../public/map.js';
+
+test('replay carries only the questions, not the answers or previous query', () => {
+  const config = { count: 20, topic: 'all', mode: 'both', seed: 0 };
+  const first = makeRound(features, config);
+  const played = advance(answer(first, first.questions[0].target));
+  const link = new URL(roundUrl('https://example.org/?score=1#private', played.config));
+  assert.equal(link.search, '?seed=0&n=20&topic=all&mode=both');
+  assert.equal(link.hash, '');
+  assert.deepEqual(makeRound(features, parseRound(link.search)), first);
+  assert.equal(parseRound('?seed=-1&n=5'), null);
+  assert.equal(parseRound('?seed=3&n=21'), null);
+});
+
+test('five, ten and twenty questions: immediate, immutable feedback; only advance moves on', () => {
+  for (const count of [5, 10, 20]) {
+    let round = makeRound(features, { count, topic: 'all', mode: 'both', seed: 42 });
+    for (const q of round.questions) {
+      assert.equal(advance(round), round);
+      const wrong = q.mode === 'name' ? q.choices.find(f => f !== q.target) :
+        (count === 20 ? round.questions.map(q => q.target) : features)
+          .find(f => f.type === q.target.type && f !== q.target);
+      round = answer(round, q.number % 2 ? wrong : q.target);
+      assert.equal(round.index, q.number - 1);
+      assert.equal(answer(round, q.target), round);
+      round = advance(round);
+    }
+    assert.equal(round.index, count);
+    assert.deepEqual(mistakes(round), round.questions.filter(q => q.number % 2));
+  }
+});
+
+test('200 seeds: balanced, finishable exams; matching locations beats repeated and random guesses', () => {
+  const seen = new Set(), orders = new Set();
+  const wins = { match: 0, first: 0, random: 0, longest: 0 };
+  for (let seed = 0; seed < 200; seed++) {
+    let round = makeRound(features, { count: 20, topic: 'all', mode: 'both', seed });
+    const targets = round.questions.map(q => q.target);
+    assert.deepEqual(types.map(t => targets.filter(f => f.type === t).length), [6, 6, 8]);
+    assert.equal(new Set(targets).size, 20);
+    const markers = positionNumbers(round.questions, 1160/298);
+    for (const m of markers) {
+      const choices = targets.filter(f => f.type === m.target.type);
+      assert.equal(nearest(m,choices,1160/298,markers)[0], m.target, `marker ${m.number}, seed ${seed}`);
+      for (const n of markers) if (n !== m && (n.target.type !== 'area' || m.target.type !== 'area')) {
+        assert.ok(Math.max(Math.abs(m.x-n.x), Math.abs(m.y-n.y)) * 298/1160 >= 20,
+          `overlapping labels ${m.number} and ${n.number}, seed ${seed}`);
+      }
+    }
+    orders.add(targets.map(f => f.id).join());
+    for (const q of round.questions) {
+      const choices = q.mode === 'name' ? q.choices : targets.filter(f => f.type === q.target.type);
+      assert.ok(q.choices.every(f=>quizFeatures.includes(f)));
+      assert.ok(choices.includes(q.target));
+      assert.equal(new Set(choices).size, choices.length);
+      const guesses = {
+        match: q.target, first: choices[0], random: choices[(seed * 17 + q.number * 31) % choices.length],
+        longest: choices.reduce((a,b) => a.name.length > b.name.length ? a : b)
+      };
+      for (const [bot, guess] of Object.entries(guesses)) {
+        const result = answer(round, guess);
+        assert.equal(result.answers.length, q.number);
+        if (result.answers.at(-1) === q.target) wins[bot]++;
+      }
+      round = advance(answer(round, guesses.match));
+    }
+    assert.equal(mistakes(round).length, 0);
+    assert.equal(round.index, 20);
+    for (const topic of types) {
+      for (const q of makeRound(features, {seed, count: 10, topic, mode: 'map'}).questions) {
+        assert.equal(q.target.type, topic);
+        seen.add(q.target);
+      }
+    }
+  }
+  assert.deepEqual(seen,new Set(quizFeatures));
+  assert.equal(orders.size, 200);
+  assert.ok(wins.match > 1.2 * Math.max(wins.first, wins.random, wins.longest));
+});
